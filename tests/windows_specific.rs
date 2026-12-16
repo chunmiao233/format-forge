@@ -54,18 +54,26 @@ fn create_directory_junction(link: &Path, target: &Path) {
         target.display()
     );
 
-    let output = Command::new("cmd.exe")
-        .arg("/C")
-        .arg("mklink")
-        .arg("/J")
-        .arg(link)
-        .arg(target)
+    // PowerShell's New-Item creates the junction directly; the
+    // previous cmd.exe `mklink /J` invocation mis-parsed the command
+    // line for links nested inside a subdirectory ("Invalid switch")
+    // when the tests run under the MSYS2 shell environment.
+    let command = format!(
+        "New-Item -ItemType Junction -Path '{}' -Target '{}'",
+        link.display(),
+        target.display()
+    );
+    let output = Command::new("powershell.exe")
+        .arg("-NoProfile")
+        .arg("-NonInteractive")
+        .arg("-Command")
+        .arg(command)
         .output()
-        .expect("failed to execute cmd.exe for mklink /J");
+        .expect("failed to execute powershell.exe for New-Item -ItemType Junction");
 
     assert!(
         output.status.success(),
-        "mklink /J failed for {} -> {}\nstatus: {:?}\nstdout:\n{}\nstderr:\n{}",
+        "New-Item -ItemType Junction failed for {} -> {}\nstatus: {:?}\nstdout:\n{}\nstderr:\n{}",
         link.display(),
         target.display(),
         output.status,

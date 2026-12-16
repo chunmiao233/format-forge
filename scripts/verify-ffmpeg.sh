@@ -532,6 +532,12 @@ check_macos_portability() {
       /usr/lib/libresolv.9.dylib|\
       /usr/lib/libcompression.dylib)
         ;;
+      /System/Library/Frameworks/*.framework/*)
+        # Frameworks under /System/Library ship with macOS itself
+        # (CoreFoundation, CoreAudio, CoreVideo, ...); FFmpeg links
+        # several of them on darwin. Anything outside the system
+        # paths (Homebrew, /usr/local, @rpath) still fails below.
+        ;;
       *)
         die "macOS engine depends on a non-system library: $dep"
         ;;

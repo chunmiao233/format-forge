@@ -347,7 +347,17 @@ build_ffmpeg() {
 
     (
         cd "$SRC_DIR/ffmpeg"
-        sh ./configure "${ffmpeg_args[@]}"
+        if ! sh ./configure "${ffmpeg_args[@]}"; then
+            # Surface the probe details: configure's own summary only
+            # says which check failed, not why; config.log has the
+            # actual compiler/linker errors.
+            if [ -f ffbuild/config.log ]; then
+                echo "----- ffbuild/config.log (last 120 lines) -----" >&2
+                tail -n 120 ffbuild/config.log >&2
+                echo "----- end ffbuild/config.log -----" >&2
+            fi
+            exit 1
+        fi
         make -j"$JOBS"
         make install
     ) || die "failed to build FFmpeg"

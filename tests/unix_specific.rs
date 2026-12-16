@@ -161,6 +161,9 @@ fn record_engine_temp_permissions(
     }
 }
 
+// APFS requires valid UTF-8 file names, so a non-UTF-8 path cannot
+// be constructed on macOS; the premise of this test is Linux-only.
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn non_utf8_subpath_reports_path_failure_and_continues_batch() {
     let workspace = Workspace::new();
@@ -191,6 +194,9 @@ fn non_utf8_subpath_reports_path_failure_and_continues_batch() {
     assert!(!workspace.path("out").join(&bad_component).exists());
 }
 
+// APFS requires valid UTF-8 file names, so a non-UTF-8 path cannot
+// be constructed on macOS; the premise of this test is Linux-only.
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn non_utf8_input_and_output_roots_are_startup_errors() {
     let workspace = Workspace::new();

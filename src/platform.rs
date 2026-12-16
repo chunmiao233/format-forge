@@ -716,13 +716,23 @@ pub fn create_dir_all_safe(path: &Path) -> io::Result<()> {
 
                 match fs::symlink_metadata(&current) {
                     Ok(metadata) => {
-                        if is_link_like_metadata(&metadata) && !is_macos_system_link(&current) {
+                        let link_like = is_link_like_metadata(&metadata);
+                        if link_like && !is_macos_system_link(&current) {
                             return Err(path_type_error(format!(
                                 "path traverses a link or reparse point: {}",
                                 current.display()
                             )));
                         }
-                        if !metadata.is_dir() {
+                        // An exempted macOS system link points at a
+                        // directory by OS construction, but its own
+                        // metadata reports the link itself; judge
+                        // directory-ness through the followed metadata.
+                        let is_dir = if link_like {
+                            fs::metadata(&current).is_ok_and(|m| m.is_dir())
+                        } else {
+                            metadata.is_dir()
+                        };
+                        if !is_dir {
                             return Err(already_exists_error(format!(
                                 "path component exists and is not a directory: {}",
                                 current.display()
@@ -736,15 +746,19 @@ pub fn create_dir_all_safe(path: &Path) -> io::Result<()> {
                                 if create_error.kind() == io::ErrorKind::AlreadyExists =>
                             {
                                 let metadata = fs::symlink_metadata(&current)?;
-                                if is_link_like_metadata(&metadata)
-                                    && !is_macos_system_link(&current)
-                                {
+                                let link_like = is_link_like_metadata(&metadata);
+                                if link_like && !is_macos_system_link(&current) {
                                     return Err(path_type_error(format!(
                                         "path traverses a link or reparse point: {}",
                                         current.display()
                                     )));
                                 }
-                                if !metadata.is_dir() {
+                                let is_dir = if link_like {
+                                    fs::metadata(&current).is_ok_and(|m| m.is_dir())
+                                } else {
+                                    metadata.is_dir()
+                                };
+                                if !is_dir {
                                     return Err(already_exists_error(format!(
                                         "path component exists and is not a directory: {}",
                                         current.display()

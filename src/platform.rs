@@ -398,6 +398,31 @@ fn absolute_for_checks(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+/// On macOS, `/var`, `/tmp`, and `/etc` are system-owned symlinks to
+/// `/private/var`, `/private/tmp`, and `/private/etc`. They are part
+/// of the OS layout — the default TMPDIR lives under `/var` — and are
+/// not writable by unprivileged users, so they are not treated as
+/// link components. Every component below them is still checked
+/// normally, and no other platform gets this exemption.
+#[cfg(target_os = "macos")]
+fn is_macos_system_link(path: &Path) -> bool {
+    let Ok(real) = fs::canonicalize(path) else {
+        return false;
+    };
+    matches!(
+        (path.to_str(), real.to_str()),
+        (Some("/var"), Some("/private/var"))
+            | (Some("/tmp"), Some("/private/tmp"))
+            | (Some("/etc"), Some("/private/etc"))
+    )
+}
+
+/// See the macOS variant; other platforms have no system-link exemption.
+#[cfg(not(target_os = "macos"))]
+fn is_macos_system_link(_path: &Path) -> bool {
+    false
+}
+
 /// Finds the first existing component that is a symlink, Windows junction, or
 /// other reparse point. Missing components are skipped, while later `..`
 /// components are resolved lexically so a link before `..` is still reported.
@@ -417,7 +442,9 @@ pub fn find_link_component(path: &Path) -> io::Result<Option<PathBuf>> {
                 current.push(segment);
                 match fs::symlink_metadata(&current) {
                     Ok(metadata) => {
-                        if is_link_like_metadata(&metadata) {
+                        if is_link_like_metadata(&metadata)
+                            && !is_macos_system_link(&current)
+                        {
                             return Ok(Some(current));
                         }
                     }

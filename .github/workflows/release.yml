@@ -286,6 +286,9 @@ jobs:
         shell: msys2 {0}
         run: |
           set -euo pipefail
+          # The msys2 shell does not inherit the Windows user PATH, so
+          # rustup's cargo is not visible; add it explicitly.
+          export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
           cargo test --locked --target "${TARGET}"
 
       - name: Run locked tests (Unix)
@@ -300,6 +303,7 @@ jobs:
         shell: msys2 {0}
         run: |
           set -euo pipefail
+          export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
           cargo build --locked --release --target "${TARGET}"
 
       - name: Build locked release binary (Unix)

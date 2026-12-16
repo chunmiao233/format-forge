@@ -405,7 +405,7 @@ fn absolute_for_checks(path: &Path) -> io::Result<PathBuf> {
 /// link components. Every component below them is still checked
 /// normally, and no other platform gets this exemption.
 #[cfg(target_os = "macos")]
-fn is_macos_system_link(path: &Path) -> bool {
+pub(crate) fn is_macos_system_link(path: &Path) -> bool {
     let Ok(real) = fs::canonicalize(path) else {
         return false;
     };
@@ -419,7 +419,7 @@ fn is_macos_system_link(path: &Path) -> bool {
 
 /// See the macOS variant; other platforms have no system-link exemption.
 #[cfg(not(target_os = "macos"))]
-fn is_macos_system_link(_path: &Path) -> bool {
+pub(crate) fn is_macos_system_link(_path: &Path) -> bool {
     false
 }
 

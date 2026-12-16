@@ -1049,8 +1049,11 @@ fn reject_symlink_components(path: &Path) -> io::Result<()> {
 
         match fs::symlink_metadata(&current) {
             Ok(metadata) => {
-                if metadata.file_type().is_symlink()
-                    || !metadata.is_dir()
+                // macOS system links (/var, /tmp, /etc) are part of
+                // the OS layout and are exempt from the link check,
+                // mirroring platform::find_link_component.
+                if (metadata.file_type().is_symlink() || !metadata.is_dir())
+                    && !platform::is_macos_system_link(&current)
                 {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
@@ -1075,7 +1078,9 @@ fn ensure_directory(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)?;
 
     let metadata = fs::symlink_metadata(path)?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+    if (metadata.file_type().is_symlink() || !metadata.is_dir())
+        && !platform::is_macos_system_link(path)
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "output path is not a real directory",

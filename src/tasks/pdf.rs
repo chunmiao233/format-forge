@@ -695,14 +695,23 @@ fn check_existing_path_no_links(path: &Path) -> io::Result<()> {
 
         match fs::symlink_metadata(ancestor) {
             Ok(metadata) => {
-                if metadata_is_link(&metadata) {
+                // macOS system links (/var, /tmp, /etc) are part of
+                // the OS layout and are exempt from the link check,
+                // mirroring platform::find_link_component.
+                let link = metadata_is_link(&metadata);
+                if link && !platform::is_macos_system_link(ancestor) {
                     return Err(io::Error::new(
                         io::ErrorKind::PermissionDenied,
                         "path traverses a link or junction",
                     ));
                 }
 
-                if !metadata.is_dir() {
+                let is_dir = if link {
+                    fs::metadata(ancestor).is_ok_and(|m| m.is_dir())
+                } else {
+                    metadata.is_dir()
+                };
+                if !is_dir {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "path component is not a directory",

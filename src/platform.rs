@@ -905,7 +905,7 @@ fn identity_from_handle(file: &File) -> io::Result<FileIdentity> {
         file_index_low: u32,
     }
 
-    extern "system" {
+    unsafe extern "system" {
         fn GetFileInformationByHandle(
             handle: *mut std::ffi::c_void,
             file_information: *mut ByHandleFileInformation,

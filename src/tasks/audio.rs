@@ -34,8 +34,6 @@ use crate::tasks::media::{run_media_task, MediaTask};
 
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-#[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
 
 /// Fixed output sample rate for every audio conversion, in hertz.
 pub const AUDIO_SAMPLE_RATE_HZ: u32 = 48_000;

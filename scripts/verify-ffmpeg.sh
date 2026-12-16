@@ -97,7 +97,8 @@ windows_dll_is_system() {
     imm32.dll|winspool.drv|wldap32.dll|normaliz.dll|oleacc.dll|propsys.dll|\
     hid.dll|powrprof.dll|shcore.dll|ucrtbase.dll|msvcrt.dll|avrt.dll|\
     d3d9.dll|d3d11.dll|d3d12.dll|dxgi.dll|dxva2.dll|evr.dll|\
-    mfplat.dll|mf.dll|mfreadwrite.dll)
+    mfplat.dll|mf.dll|mfreadwrite.dll|\\
+    avicap32.dll|avifil32.dll|msvfw32.dll)
       return 0
       ;;
     api-ms-win-*.dll|ext-ms-win-*.dll)

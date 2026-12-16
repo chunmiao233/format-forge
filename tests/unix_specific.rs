@@ -527,9 +527,13 @@ fn non_executable_temporary_area_reports_engine_and_preserves_skips() {
 
     if used_directory {
         fs::create_dir_all(&blocked_temporary_root).unwrap();
+        // 0o000, not 0o300: a write+execute directory still allows creating
+        // files inside it, which let the engine staging succeed on
+        // non-root CI runners. No permissions at all makes TMPDIR truly
+        // unusable, matching the root branch's not-a-directory block.
         fs::set_permissions(
             &blocked_temporary_root,
-            fs::Permissions::from_mode(0o300),
+            fs::Permissions::from_mode(0o000),
         )
         .unwrap();
     } else {

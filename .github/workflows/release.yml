@@ -1,0 +1,399 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - "release/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      tag: ${{ steps.read.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read and verify package version
+        id: read
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\([^"]*\)"[[:space:]]*$/\1/p' Cargo.toml | head -n 1)"
+          if [ -z "$version" ]; then
+            echo "Could not read the package version from Cargo.toml" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "Release tags must be v${version}; got ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "tag=v${version}" >> "${GITHUB_OUTPUT}"
+
+  legal:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble license, notices, and corresponding sources
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/sources
+
+          fetch_source() {
+            local url="$1"
+            local file="$2"
+            local expected="$3"
+            local target="dist/sources/${file}"
+
+            grep -Fq -- "${url}" ffmpeg.lock || {
+              echo "ffmpeg.lock does not contain the expected URL for ${file}: ${url}" >&2
+              exit 1
+            }
+            grep -Fq -- "${expected}" ffmpeg.lock || {
+              echo "ffmpeg.lock does not contain the expected SHA-256 for ${file}" >&2
+              exit 1
+            }
+
+            curl -fsSL --retry 3 -o "${target}" "${url}"
+            local actual
+            actual="$(sha256sum "${target}" | awk '{print $1}')"
+            if [ "${actual}" != "${expected}" ]; then
+              echo "SHA-256 mismatch for ${file}: expected ${expected}, got ${actual}" >&2
+              exit 1
+            fi
+          }
+
+          fetch_source \
+            "https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz" \
+            "ffmpeg-8.1.2.tar.xz" \
+            "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c"
+
+          fetch_source \
+            "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz" \
+            "lame-3.100.tar.gz" \
+            "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"
+
+          fetch_source \
+            "https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.xz" \
+            "libogg-1.3.6.tar.xz" \
+            "5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061"
+
+          fetch_source \
+            "https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz" \
+            "libvorbis-1.3.7.tar.xz" \
+            "b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b"
+
+          fetch_source \
+            "https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz" \
+            "opus-1.5.2.tar.gz" \
+            "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1"
+
+          fetch_source \
+            "https://codeload.github.com/mirror/x264/tar.gz/31e19f92f00c7003fa115047ce50978bc98c3a0d" \
+            "x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz" \
+            "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9"
+
+          fetch_source \
+            "https://codeload.github.com/webmproject/libvpx/tar.gz/refs/tags/v1.16.0" \
+            "libvpx-1.16.0.tar.gz" \
+            "7a479a3c66b9f5d5542a4c6a1b7d3768a983b1e5c14c60a9396edc9b649e015c"
+
+          git archive \
+            --format=tar.gz \
+            --prefix="format-forge-${VERSION}/" \
+            -o "dist/format-forge-${VERSION}-source.tar.gz" \
+            HEAD
+
+          cat > dist/THIRD_PARTY_NOTICES.txt <<EOF
+          format-forge ${VERSION} - Third-party notices
+
+          The release executable embeds an FFmpeg build configured with
+          --enable-gpl and linked with libx264. The combined release
+          distribution is therefore provided under GPL-2.0 terms.
+
+          Embedded components and exact source archives:
+            FFmpeg 8.1.2                         GPL-2.0-or-later
+            x264 31e19f92f00c7003fa115047ce50978bc98c3a0d
+                                                 GPL-2.0-or-later
+            LAME 3.100 (libmp3lame)              LGPL-2.0
+            libogg 1.3.6                         BSD-3-Clause
+            libvorbis 1.3.7                      BSD-3-Clause
+            Opus 1.5.2                           BSD-3-Clause
+            libvpx 1.16.0                        BSD-3-Clause
+
+          The exact corresponding upstream source archives are included in
+          upstream/ inside format-forge-${VERSION}-legal-and-sources.tar.gz.
+          Their URLs and SHA-256 values are recorded in ffmpeg.lock.
+          The tagged format-forge source and FFmpeg build/verification scripts
+          are included as format-forge-${VERSION}-source.tar.gz.
+
+          Rust crate dependencies are pinned by Cargo.lock and retain their
+          respective upstream licenses. License texts are included in the
+          corresponding source packages. The GPL-2.0 text is also provided in
+          licenses/GPL-2.txt in the legal-and-sources archive.
+          EOF
+
+          bundle="$(mktemp -d)"
+          mkdir -p "${bundle}/upstream" "${bundle}/licenses"
+          cp "dist/format-forge-${VERSION}-source.tar.gz" "${bundle}/"
+          cp dist/sources/* "${bundle}/upstream/"
+          cp dist/THIRD_PARTY_NOTICES.txt "${bundle}/"
+          cp /usr/share/common-licenses/GPL-2 "${bundle}/licenses/GPL-2.txt"
+
+          tar -czf "dist/format-forge-${VERSION}-legal-and-sources.tar.gz" -C "${bundle}" .
+          rm -rf "${bundle}" dist/sources "dist/format-forge-${VERSION}-source.tar.gz"
+
+          (
+            cd dist
+            sha256sum "format-forge-${VERSION}-legal-and-sources.tar.gz" \
+              > "format-forge-${VERSION}-legal-and-sources.tar.gz.sha256"
+          )
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legal
+          path: dist/*
+          if-no-files-found: error
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+          - os: macos-14-arm64
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Disable Git line-ending conversion on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            curl \
+            file \
+            nasm \
+            perl \
+            pkg-config \
+            xz-utils \
+            bzip2
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          set -euo pipefail
+          brew install nasm pkgconf xz
+
+      - name: Install Windows MSYS2 UCRT64 toolchain
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: >-
+            base-devel
+            ca-certificates
+            curl
+            file
+            nasm
+            perl
+            tar
+            xz
+            bzip2
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - name: Install Rust 1.100.1 on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustc --version
+
+      - name: Install Rust 1.100.1 on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustc --version
+
+      - name: Build and verify FFmpeg engine on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          sed -i 's/\r$//' ffmpeg.lock scripts/build-ffmpeg.sh scripts/verify-ffmpeg.sh
+          bash scripts/build-ffmpeg.sh
+          bash scripts/verify-ffmpeg.sh
+
+      - name: Build and verify FFmpeg engine on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-ffmpeg.sh
+          bash scripts/verify-ffmpeg.sh
+
+      - name: Run locked tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --target "${TARGET}"
+
+      - name: Build locked release binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target "${TARGET}"
+
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "${{ needs.version.outputs.version }}"
+          $target = "${{ matrix.target }}"
+          $name = "format-forge-$version-$target"
+          $dist = Join-Path $env:GITHUB_WORKSPACE "dist"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+
+          $releaseDir = Join-Path $env:GITHUB_WORKSPACE "target/$target/release"
+          $exe = Join-Path $releaseDir "format-forge.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "Missing release executable: $exe"
+          }
+
+          $archive = Join-Path $dist "$name.zip"
+          Push-Location $releaseDir
+          try {
+            Compress-Archive -LiteralPath "format-forge.exe" -DestinationPath $archive -Force
+          } finally {
+            Pop-Location
+          }
+
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $checksumPath = Join-Path $dist "$name.zip.sha256"
+          [System.IO.File]::WriteAllText(
+            $checksumPath,
+            "$hash  $name.zip`n",
+            [System.Text.Encoding]::ASCII
+          )
+
+      - name: Package Unix archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.version.outputs.version }}"
+          target="${{ matrix.target }}"
+          name="format-forge-${version}-${target}"
+          release_dir="target/${target}/release"
+
+          mkdir -p dist
+          test -f "${release_dir}/format-forge"
+          test -x "${release_dir}/format-forge"
+
+          tar -czf "dist/${name}.tar.gz" -C "${release_dir}" format-forge
+
+          if command -v sha256sum >/dev/null 2>&1; then
+            (
+              cd dist
+              sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+            )
+          else
+            (
+              cd dist
+              shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256"
+            )
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs:
+      - version
+      - legal
+      - build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: legal
+          path: dist
+
+      - name: Verify checksums and publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "${TAG}" = "v${VERSION}"
+          ls -l dist
+          (
+            cd dist
+            sha256sum -c -- *.sha256
+          )
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* \
+              --title "format-forge ${VERSION}" \
+              --notes "Portable builds for Windows x64, macOS Apple Silicon, and Linux x64. License, third-party notices, corresponding sources, and build scripts are attached to this release."
+          fi

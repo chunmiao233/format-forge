@@ -542,6 +542,17 @@ where
         + Send
         + Sync,
 {
+    // Lexical path policy (UNC/device namespaces, Windows reserved
+    // device names, URLs, `-`, NULs) is enforced here, before any
+    // existence or extension handling: on Windows a name like
+    // `CON.bmp` stats as an existing device, so checking existence
+    // first would misreport it as an occupied target instead of a
+    // rejected output.
+    platform::validate_local_argument(&input)
+        .map_err(|_| startup_error(StartupCode::Input))?;
+    platform::validate_local_argument(&output)
+        .map_err(|_| startup_error(StartupCode::Output))?;
+
     if input.to_str().is_none() {
         return Err(startup_error(StartupCode::Input));
     }
@@ -650,7 +661,12 @@ where
     let mut eligible = Vec::new();
 
     if input_is_dir {
-        for walked in WalkDir::new(&input).follow_links(false) {
+        let mut walker = WalkDir::new(&input).follow_links(false).into_iter();
+        loop {
+            let walked = match walker.next() {
+                Some(walked) => walked,
+                None => break,
+            };
             match walked {
                 Err(error) => {
                     total += 1;
@@ -668,9 +684,19 @@ where
                     diagnostics.push(MediaDiagnostic::fail(code, display));
                 }
                 Ok(entry) => {
+                    // Junctions and other reparse points report as
+                    // plain directories in `file_type()` on Windows;
+                    // classify from metadata so they are counted as
+                    // special entries below and never traversed.
+                    let link_like = entry.metadata().is_ok_and(|metadata| {
+                        platform::is_link_like_metadata(&metadata)
+                    });
                     let file_type = entry.file_type();
-                    if file_type.is_dir() {
+                    if file_type.is_dir() && !link_like {
                         continue;
+                    }
+                    if file_type.is_dir() {
+                        walker.skip_current_dir();
                     }
 
                     total += 1;
@@ -695,7 +721,7 @@ where
                         continue;
                     }
 
-                    if file_type.is_symlink() {
+                    if link_like || file_type.is_symlink() {
                         diagnostics.push(MediaDiagnostic::skip(
                             "SPECIAL", display,
                         ));

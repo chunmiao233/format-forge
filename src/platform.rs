@@ -716,7 +716,7 @@ pub fn create_dir_all_safe(path: &Path) -> io::Result<()> {
 
                 match fs::symlink_metadata(&current) {
                     Ok(metadata) => {
-                        if is_link_like_metadata(&metadata) {
+                        if is_link_like_metadata(&metadata) && !is_macos_system_link(&current) {
                             return Err(path_type_error(format!(
                                 "path traverses a link or reparse point: {}",
                                 current.display()
@@ -736,7 +736,9 @@ pub fn create_dir_all_safe(path: &Path) -> io::Result<()> {
                                 if create_error.kind() == io::ErrorKind::AlreadyExists =>
                             {
                                 let metadata = fs::symlink_metadata(&current)?;
-                                if is_link_like_metadata(&metadata) {
+                                if is_link_like_metadata(&metadata)
+                                    && !is_macos_system_link(&current)
+                                {
                                     return Err(path_type_error(format!(
                                         "path traverses a link or reparse point: {}",
                                         current.display()

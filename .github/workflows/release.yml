@@ -276,13 +276,34 @@ jobs:
           bash scripts/build-ffmpeg.sh
           bash scripts/verify-ffmpeg.sh
 
-      - name: Run locked tests
+      # On Windows these steps must run inside the MSYS2 UCRT64 shell:
+      # the rav1d dependency assembles with nasm, which setup-msys2
+      # installs into the UCRT64 environment only. The default bash
+      # (Git Bash) PATH has no nasm, so the build script fails with
+      # "Unable to run nasm: program not found".
+      - name: Run locked tests (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cargo test --locked --target "${TARGET}"
+
+      - name: Run locked tests (Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
           cargo test --locked --target "${TARGET}"
 
-      - name: Build locked release binary
+      - name: Build locked release binary (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target "${TARGET}"
+
+      - name: Build locked release binary (Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail

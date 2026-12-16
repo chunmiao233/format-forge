@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use format_forge::platform;
-use format_forge::staging::StagedFile;
+use format_forge::staging::{SplitStaging, StagedFile};
 
 fn err_text(result: &std::io::Result<impl Sized>) -> String {
     match result {
@@ -107,6 +107,49 @@ fn zz_diag_report() {
             ),
         }
     );
+
+    // Split staging flow, step by step.
+    let split_final = root.join("out/pages");
+    let hl_src = root.join("hl-source.bin");
+    std::fs::write(&hl_src, b"diag").expect("write hl source");
+    let hl_dst = root.join("hl-dest.bin");
+    let _ = writeln!(
+        report,
+        "hard_link = {}",
+        err_text(&std::fs::hard_link(&hl_src, &hl_dst))
+    );
+    let _ = writeln!(
+        report,
+        "move_file_no_clobber = {}",
+        err_text(&platform::move_file_no_clobber(&hl_src, &root.join("hl-moved.bin")))
+    );
+
+    match SplitStaging::new(&split_final) {
+        Ok(mut staging) => {
+            let _ = writeln!(report, "SplitStaging::new = Ok");
+            let _ = writeln!(
+                report,
+                "write_page_bytes(1) = {}",
+                err_text(&staging.write_page_bytes(1, b"%PDF-diag"))
+            );
+            let _ = writeln!(
+                report,
+                "commit_verified = {}",
+                match staging.commit_verified(|_dir, _n| Ok(())) {
+                    Ok(()) => "Ok".to_owned(),
+                    Err(error) => format!("Err {error:?}"),
+                }
+            );
+        }
+        Err(error) => {
+            let _ = writeln!(
+                report,
+                "SplitStaging::new = Err kind={:?} raw_os={:?} display={error}",
+                error.kind(),
+                error.raw_os_error()
+            );
+        }
+    }
 
     panic!("ZZ DIAG REPORT:\n{report}");
 }

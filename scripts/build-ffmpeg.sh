@@ -196,12 +196,6 @@ build_libogg() {
             --enable-static \
             --disable-shared \
             --with-pic
-        if [ "$TARGET_KIND" = "macos" ]; then
-            # The bundled libtool passes -force_cpusubtype_ALL in its
-            # darwin link commands; modern macOS linkers (Xcode 15+)
-            # reject that option. Strip it from the generated libtool.
-            sed -i '' 's/ -force_cpusubtype_ALL//g' ./libtool
-        fi
         make -j"$JOBS"
         make install
     ) || die "failed to build libogg"
@@ -218,9 +212,14 @@ build_libvorbis() {
             --with-pic \
             --disable-examples
         if [ "$TARGET_KIND" = "macos" ]; then
-            # Same obsolete libtool darwin flag as in build_libogg;
-            # it breaks linking test_sharedbook on current macOS.
-            sed -i '' 's/ -force_cpusubtype_ALL//g' ./libtool
+            # libvorbis's configure hardcodes -force_cpusubtype_ALL into
+            # the darwin CFLAGS, from where it flows into every generated
+            # Makefile; modern macOS linkers (Xcode 15+) reject the
+            # option (breaks linking test_sharedbook). Strip it from all
+            # generated build files before running make.
+            grep -rl 'force_cpusubtype_ALL' . | while IFS= read -r f; do
+                sed -i '' 's/-force_cpusubtype_ALL//g' "$f"
+            done || true
         fi
         make -j"$JOBS"
         make install

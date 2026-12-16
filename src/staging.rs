@@ -23,8 +23,7 @@ fn already_exists_error(message: &'static str) -> io::Error {
 }
 
 fn path_identity_no_follow(path: &Path) -> Option<FileIdentity> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    platform::file_identity_from_metadata(&metadata).ok()
+    platform::file_identity_no_follow(path).ok()
 }
 
 /// Failure while publishing a normal staged file.

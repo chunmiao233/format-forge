@@ -670,16 +670,9 @@ fn verify_real_directory_metadata(
 }
 
 fn same_file_identity(left: &Path, right: &Path) -> bool {
-    let Ok(left_metadata) = fs::metadata(left) else {
-        return false;
-    };
-    let Ok(right_metadata) = fs::metadata(right) else {
-        return false;
-    };
-
     match (
-        platform::file_identity_from_metadata(&left_metadata),
-        platform::file_identity_from_metadata(&right_metadata),
+        platform::file_identity(left),
+        platform::file_identity(right),
     ) {
         (Ok(left_id), Ok(right_id)) => left_id == right_id,
         _ => false,

@@ -395,7 +395,13 @@ case "$TARGET" in
             || die "target $TARGET must be built on an Apple Silicon macOS runner"
         TARGET_KIND="macos"
         HOST_CONFIG_TRIPLET="aarch64-apple-darwin"
-        VPX_TARGET="arm64-darwin-gcc"
+        # Not arm64-darwin-gcc: libvpx's configure maps the
+        # unversioned arm*-darwin-* toolchain to iOS
+        # (-miphoneos-version-min, iphoneos SDK), and the resulting
+        # objects are rejected when linked into a macOS binary.
+        # The versioned darwin20 target (macOS 11, the first release
+        # with Apple Silicon support) takes the macOS path instead.
+        VPX_TARGET="arm64-darwin20-gcc"
         NEED_NASM=0
         EXE_SUFFIX=""
         ;;

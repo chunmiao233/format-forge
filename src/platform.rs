@@ -17,7 +17,9 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 #[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 #[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 
 #[cfg(not(any(unix, windows)))]
 compile_error!("format-forge supports only Unix and Windows targets");
@@ -192,7 +194,7 @@ fn path_uses_unc_or_device_namespace(path: &Path) -> bool {
             std::path::Prefix::UNC(..)
             | std::path::Prefix::VerbatimUNC(..)
             | std::path::Prefix::VerbatimDisk(..)
-            | std::path::Prefix::Verbatim
+            | std::path::Prefix::Verbatim(..)
             | std::path::Prefix::DeviceNS(..) => return true,
             _ => {}
         }
@@ -851,39 +853,107 @@ pub fn create_private_temp_dir(prefix: &str) -> io::Result<tempfile::TempDir> {
 
 /// Reads the stable filesystem identity of metadata.
 #[cfg(unix)]
-pub fn file_identity_from_metadata(metadata: &Metadata) -> io::Result<FileIdentity> {
-    Ok(FileIdentity {
+fn identity_from_metadata(metadata: &Metadata) -> FileIdentity {
+    FileIdentity {
         volume: metadata.dev(),
         index: metadata.ino(),
-    })
+    }
 }
 
-/// Reads the stable filesystem identity of metadata.
+/// Opens a handle suitable for an identity query on Windows.
+///
+/// `FILE_FLAG_BACKUP_SEMANTICS` is required to open directories, and
+/// `FILE_FLAG_OPEN_REPARSE_POINT` keeps a final link/reparse point
+/// itself as the opened object instead of its target. The handle is
+/// opened with zero desired access: `GetFileInformationByHandle`
+/// works on such handles and, unlike a read open, it is not refused
+/// for files the caller may stat but not read.
 #[cfg(windows)]
-pub fn file_identity_from_metadata(metadata: &Metadata) -> io::Result<FileIdentity> {
-    let volume = metadata.volume_serial_number().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "filesystem did not provide a volume serial number",
-        )
-    })?;
-    let index = metadata.file_index().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::Unsupported,
-            "filesystem did not provide a file index",
-        )
-    })?;
+fn identity_handle(path: &Path, follow_final_link: bool) -> io::Result<File> {
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+    let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
+    if !follow_final_link {
+        flags |= FILE_FLAG_OPEN_REPARSE_POINT;
+    }
+
+    let mut options = OpenOptions::new();
+    options.access_mode(0).custom_flags(flags);
+    options.open(path)
+}
+
+/// Reads the stable filesystem identity of an open Windows handle.
+///
+/// `MetadataExt::volume_serial_number` and `file_index` would be the
+/// obvious tools, but they are still unstable in std (feature
+/// `windows_by_handle`), so query `GetFileInformationByHandle`
+/// directly.
+#[cfg(windows)]
+fn identity_from_handle(file: &File) -> io::Result<FileIdentity> {
+    #[repr(C)]
+    struct ByHandleFileInformation {
+        file_attributes: u32,
+        creation_time: u64,
+        last_access_time: u64,
+        last_write_time: u64,
+        volume_serial_number: u32,
+        file_size_high: u32,
+        file_size_low: u32,
+        number_of_links: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+    }
+
+    extern "system" {
+        fn GetFileInformationByHandle(
+            handle: *mut std::ffi::c_void,
+            file_information: *mut ByHandleFileInformation,
+        ) -> i32;
+    }
+
+    let mut information: ByHandleFileInformation = unsafe { std::mem::zeroed() };
+    let result = unsafe {
+        GetFileInformationByHandle(file.as_raw_handle(), &mut information)
+    };
+    if result == 0 {
+        return Err(io::Error::last_os_error());
+    }
 
     Ok(FileIdentity {
-        volume: u64::from(volume),
-        index,
+        volume: u64::from(information.volume_serial_number),
+        index: (u64::from(information.file_index_high) << 32)
+            | u64::from(information.file_index_low),
     })
 }
 
 /// Reads the stable identity of an existing path, following a final link.
 pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
-    let metadata = fs::metadata(path)?;
-    file_identity_from_metadata(&metadata)
+    #[cfg(unix)]
+    {
+        let metadata = fs::metadata(path)?;
+        Ok(identity_from_metadata(&metadata))
+    }
+    #[cfg(windows)]
+    {
+        let file = identity_handle(path, true)?;
+        identity_from_handle(&file)
+    }
+}
+
+/// Reads the stable identity of an existing path without following a
+/// final link: the identity of the link/reparse point itself.
+pub fn file_identity_no_follow(path: &Path) -> io::Result<FileIdentity> {
+    #[cfg(unix)]
+    {
+        let metadata = fs::symlink_metadata(path)?;
+        Ok(identity_from_metadata(&metadata))
+    }
+    #[cfg(windows)]
+    {
+        let file = identity_handle(path, false)?;
+        identity_from_handle(&file)
+    }
 }
 
 /// Compares two paths for file identity, including hard links.
@@ -892,16 +962,15 @@ pub fn file_identity(path: &Path) -> io::Result<FileIdentity> {
 /// `Ok(false)`. Links on the second path are followed for the identity check;
 /// broken links therefore report as non-existent for this comparison.
 pub fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
-    let first_metadata = fs::metadata(first)?;
+    let first_identity = file_identity(first)?;
 
-    let second_metadata = match fs::metadata(second) {
-        Ok(metadata) => metadata,
+    let second_identity = match file_identity(second) {
+        Ok(identity) => identity,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
     };
 
-    Ok(file_identity_from_metadata(&first_metadata)?
-        == file_identity_from_metadata(&second_metadata)?)
+    Ok(first_identity == second_identity)
 }
 
 fn copy_then_remove_no_clobber(source: &Path, destination: &Path) -> io::Result<()> {

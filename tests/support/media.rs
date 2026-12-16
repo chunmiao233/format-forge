@@ -662,11 +662,13 @@ impl MediaGenerator {
             source,
         })?;
 
-        let root = fs::canonicalize(root).map_err(|source| MediaError::Io {
-            action: "resolve media fixture root",
-            path: root.to_path_buf(),
-            source,
-        })?;
+        let root = decanonicalize(&fs::canonicalize(root).map_err(|source| {
+            MediaError::Io {
+                action: "resolve media fixture root",
+                path: root.to_path_buf(),
+                source,
+            }
+        })?);
 
         let audio_dir = root.join("audio");
         let video_dir = root.join("video");
@@ -838,11 +840,13 @@ impl MediaGenerator {
             source,
         })?;
 
-        let parent = fs::canonicalize(&parent).map_err(|source| MediaError::Io {
-            action: "resolve media fixture parent directory",
-            path: parent,
-            source,
-        })?;
+        let parent = decanonicalize(&fs::canonicalize(&parent).map_err(|source| {
+            MediaError::Io {
+                action: "resolve media fixture parent directory",
+                path: parent,
+                source,
+            }
+        })?);
 
         let final_path = parent.join(&file_name);
         ensure_destination_not_directory(&final_path)?;
@@ -912,6 +916,29 @@ impl MediaGenerator {
     }
 }
 
+/// `fs::canonicalize` returns verbatim (`\\?\`) paths on Windows. The
+/// CLI under test rejects device-namespace paths by design, so fixture
+/// paths handed to it are converted back to plain form here
+/// (`\\?\C:\...` -> `C:\...`, `\\?\UNC\server\share` ->
+/// `\\server\share`). A no-op on other platforms.
+#[cfg(windows)]
+fn decanonicalize(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+/// See the Windows variant; canonical paths are already plain here.
+#[cfg(not(windows))]
+fn decanonicalize(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
 /// Construct a generator and generate the complete fixture set below `root`.
 pub fn generate_all(root: &Path) -> Result<GeneratedMedia, MediaError> {
     MediaGenerator::new()?.generate_all(root)
@@ -925,11 +952,13 @@ pub fn bundled_ffmpeg_path() -> Result<PathBuf, MediaError> {
         .join(triple)
         .join(ENGINE_FILE_NAME);
 
-    let canonical = fs::canonicalize(&path).map_err(|source| MediaError::Io {
-        action: "resolve bundled FFmpeg",
-        path,
-        source,
-    })?;
+    let canonical = decanonicalize(&fs::canonicalize(&path).map_err(|source| {
+        MediaError::Io {
+            action: "resolve bundled FFmpeg",
+            path,
+            source,
+        }
+    })?);
 
     let metadata = fs::metadata(&canonical).map_err(|source| MediaError::Io {
         action: "inspect bundled FFmpeg",

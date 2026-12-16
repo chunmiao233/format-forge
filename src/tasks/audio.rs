@@ -29,6 +29,7 @@ use crate::error::{ReasonCode, StartupCode, StartupError};
 use crate::media_formats::{
     is_allowed_audio_bitrate, AudioFormat, MediaInputFormat, VideoFormat,
 };
+use crate::platform;
 use crate::tasks::media::{run_media_task, MediaTask};
 
 #[cfg(unix)]
@@ -611,8 +612,18 @@ where
         reject_symlink_components(parent)
             .map_err(|_| startup_error(StartupCode::Output))?;
 
-        if let Ok(output_metadata) = fs::metadata(&output) {
-            if metadata_same_file(&input_metadata, &output_metadata) {
+        if fs::metadata(&output).is_ok() {
+            // The input is known not to be a link here (rejected
+            // above), so following identity matches the previous
+            // metadata-based comparison on every platform.
+            let same_file = match (
+                platform::file_identity(&input),
+                platform::file_identity(&output),
+            ) {
+                (Ok(input_id), Ok(output_id)) => input_id == output_id,
+                _ => false,
+            };
+            if same_file {
                 return Err(startup_error(StartupCode::Output));
             }
         }
@@ -1149,32 +1160,6 @@ fn is_component_prefix(prefix: &[String], path: &[String]) -> bool {
             .all(|(left, right)| left == right)
 }
 
-#[cfg(unix)]
-fn metadata_same_file(
-    first: &fs::Metadata,
-    second: &fs::Metadata,
-) -> bool {
-    first.dev() == second.dev() && first.ino() == second.ino()
-}
-
-#[cfg(windows)]
-fn metadata_same_file(
-    first: &fs::Metadata,
-    second: &fs::Metadata,
-) -> bool {
-    match (
-        first.volume_serial_number(),
-        first.file_index(),
-        second.volume_serial_number(),
-        second.file_index(),
-    ) {
-        (Some(first_volume), Some(first_index), Some(second_volume), Some(second_index)) => {
-            first_volume == second_volume
-                && first_index == second_index
-        }
-        _ => false,
-    }
-}
 
 fn single_source_display(path: &Path) -> String {
     path.file_name()

@@ -289,14 +289,14 @@ jobs:
           # The msys2 shell does not inherit the Windows user PATH, so
           # rustup's cargo is not visible; add it explicitly.
           export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
-          cargo test --locked --target "${TARGET}"
+          cargo test --locked --no-fail-fast --target "${TARGET}"
 
       - name: Run locked tests (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          cargo test --locked --target "${TARGET}"
+          cargo test --locked --no-fail-fast --target "${TARGET}"
 
       - name: Build locked release binary (Windows)
         if: runner.os == 'Windows'

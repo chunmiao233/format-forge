@@ -225,7 +225,8 @@ jobs:
           Write-Host '--- git diff --cached --name-only ---'
           git -C .. diff --cached --name-only
 
-      - name: Upload GUI release assets (artifacts only, never a release)        uses: actions/upload-artifact@v4
+      - name: Upload GUI release assets (artifacts only, never a release)
+        uses: actions/upload-artifact@v4
         with:
           name: gui-release-assets
           path: gui/dist/format-forge-gui-*

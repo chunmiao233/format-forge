@@ -5,11 +5,11 @@ edition = "2024"
 license = "GPL-2.0-or-later"
 
 [build-dependencies]
-tauri-build = "=2.6.3"
+tauri-build = { version = "=2.6.3", features = [] }
 
 [dependencies]
 format-forge = { path = "../..", version = "=0.1.0" }
-tauri = "=2.11.3"
+tauri = { version = "=2.11.3", features = [] }
 rfd = { version = "=0.15.4", default-features = false }
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.150"

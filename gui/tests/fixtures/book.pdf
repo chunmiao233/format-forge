@@ -1,0 +1,50 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [36 36 576 756] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /CropBox [30 30 565 812] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 84 >>
+stream
+0.85 0.2 0.2 rg
+72 420 468 220 re f
+1 1 1 rg
+BT /F1 48 Tf 150 500 Td (PAGE 1) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Length 100 >>
+stream
+0.15 0.35 0.85 rg
+180 300 m 415 300 l 297 560 l h f
+0 0 0 rg
+BT /F1 48 Tf 190 180 Td (PAGE 2) Tj ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000278 00000 n 
+0000000429 00000 n 
+0000000504 00000 n 
+0000000637 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+787
+%%EOF

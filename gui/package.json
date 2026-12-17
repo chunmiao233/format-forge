@@ -1,0 +1,11 @@
+{
+  "name": "format-forge-gui",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {},
+  "devDependencies": {
+    "@tauri-apps/cli": "=2.11.2",
+    "playwright-core": "=1.56.1"
+  },
+  "scripts": { "tauri": "tauri" }
+}

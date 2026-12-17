@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title></title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="app" class="app-shell" data-view="home">
+    <header class="topbar">
+      <span class="brand" id="app-brand" data-testid="app-brand"></span>
+      <nav class="topbar-actions">
+        <button type="button" class="button ghost" id="nav-home" data-testid="nav-home" hidden></button>
+        <button type="button" class="button" id="open-settings" data-testid="open-settings" data-i18n="settings.title" aria-haspopup="dialog"></button>
+      </nav>
+    </header>
+
+    <main id="home-page" class="home-page" data-testid="home-page">
+      <div class="home-inner">
+        <div class="home-grid">
+          <button type="button" class="home-card" data-section="image" data-testid="home-image">
+            <span class="home-title" data-i18n="home.image"></span>
+            <span class="ext-list" id="home-extensions-image" data-extensions="image"></span>
+          </button>
+          <button type="button" class="home-card" data-section="audio" data-testid="home-audio">
+            <span class="home-title" data-i18n="home.audio"></span>
+            <span class="ext-list" id="home-extensions-audio" data-extensions="audio"></span>
+          </button>
+          <button type="button" class="home-card" data-section="video" data-testid="home-video">
+            <span class="home-title" data-i18n="home.video"></span>
+            <span class="ext-list" id="home-extensions-video" data-extensions="video"></span>
+          </button>
+          <button type="button" class="home-card" data-section="pdf" data-testid="home-pdf">
+            <span class="home-title" data-i18n="home.pdf"></span>
+            <span class="ext-list" id="home-extensions-pdf" data-extensions="pdf"></span>
+          </button>
+        </div>
+      </div>
+    </main>
+
+    <main id="work-page" class="work-page" data-testid="work-page" hidden>
+      <header class="work-header">
+        <div class="work-heading">
+          <h2 id="work-title" data-testid="work-title"></h2>
+          <span class="allowed-input" id="allowed-input" data-testid="allowed-input"></span>
+        </div>
+        <div class="work-header-actions">
+          <button type="button" class="button primary" id="add-files" data-testid="add-files" data-i18n="file.add"></button>
+          <button type="button" class="button" id="clear-files" data-testid="clear-files" data-i18n="file.clear" disabled></button>
+          <span class="received-count" id="received-count" data-testid="received-count"></span>
+        </div>
+      </header>
+
+      <div class="pdf-actions" id="pdf-actions" data-testid="pdf-actions" role="radiogroup" aria-labelledby="work-title" hidden></div>
+
+      <div class="banner" id="batch-banner" data-testid="batch-banner" role="alert" hidden></div>
+
+      <div class="work-content">
+        <section class="file-pane" id="file-pane" data-testid="file-pane" aria-labelledby="work-title">
+          <button type="button" class="empty-dropzone" id="empty-dropzone" data-testid="empty-dropzone">
+            <strong data-i18n="file.empty"></strong>
+            <span class="field-help" id="empty-formats"></span>
+            <span class="field-help" id="empty-limits"></span>
+          </button>
+          <ol class="file-list" id="file-list" data-testid="file-list"></ol>
+        </section>
+
+        <aside class="side-pane" id="side-pane">
+          <section class="panel" id="parameters-panel" data-testid="parameters-panel" aria-labelledby="parameters-title">
+            <h3 class="panel-title" id="parameters-title"></h3>
+            <div id="parameters-body"></div>
+          </section>
+
+          <section class="panel" id="export-panel" data-testid="export-panel" aria-labelledby="export-title">
+            <h3 class="panel-title" id="export-title"></h3>
+            <div class="export-options">
+              <div class="radio-group" id="export-mode-group" role="radiogroup" aria-labelledby="export-title">
+                <label class="radio-option">
+                  <input type="radio" name="export-mode" id="export-mode-source" value="source" checked>
+                  <span id="export-mode-source-label"></span>
+                </label>
+                <label class="radio-option">
+                  <input type="radio" name="export-mode" id="export-mode-custom" value="custom">
+                  <span id="export-mode-custom-label"></span>
+                </label>
+              </div>
+              <div class="directory-row">
+                <span class="directory-path" id="export-directory-path" data-testid="export-directory-path"></span>
+                <button type="button" class="button small" id="export-choose-directory" data-testid="export-choose-directory"></button>
+              </div>
+              <p class="field-error" id="export-directory-error" data-i18n="settings.missingDir" hidden></p>
+            </div>
+          </section>
+
+          <section class="panel" id="naming-panel" data-testid="naming-panel" aria-labelledby="naming-title">
+            <h3 class="panel-title" id="naming-title"></h3>
+            <div class="naming-grid">
+              <div class="field">
+                <label for="naming-prefix" id="naming-prefix-label"></label>
+                <input type="text" id="naming-prefix" data-testid="naming-prefix" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="naming-suffix" id="naming-suffix-label"></label>
+                <input type="text" id="naming-suffix" data-testid="naming-suffix" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" id="preview-panel" data-testid="preview-panel" aria-labelledby="preview-title">
+            <h3 class="panel-title" id="preview-title"></h3>
+            <div id="preview-body"></div>
+          </section>
+        </aside>
+      </div>
+
+      <div class="drop-overlay" id="drop-overlay" data-testid="drop-overlay" hidden></div>
+
+      <footer class="work-footer" id="work-footer" data-testid="work-footer">
+        <div class="task-counts" id="task-counts" data-testid="task-counts"></div>
+        <div class="footer-actions">
+          <span class="task-summary" id="task-summary" data-testid="task-summary"></span>
+          <button type="button" class="button" id="new-batch-button" data-testid="new-batch-button" hidden></button>
+          <button type="button" class="button" id="continue-edit-button" data-testid="continue-edit-button" hidden></button>
+          <button type="button" class="button primary" id="start-button" data-testid="start-button" data-i18n="batch.start" disabled></button>
+          <button type="button" class="button" id="open-output" data-testid="open-output" data-i18n="batch.open" disabled></button>
+        </div>
+      </footer>
+    </main>
+
+    <div class="modal-layer" id="modal-layer" data-testid="modal-layer" hidden>
+      <section class="dialog wide" id="settings-dialog" data-testid="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+        <header class="dialog-header">
+          <h2 id="settings-title" data-i18n="settings.title"></h2>
+        </header>
+        <div class="dialog-body">
+          <p class="field-error save-error" id="settings-save-error" role="alert" data-i18n="settings.unsaved" hidden></p>
+          <div class="settings-section">
+            <div class="field">
+              <label for="settings-language" data-i18n="settings.language"></label>
+              <select id="settings-language" data-testid="settings-language"></select>
+            </div>
+          </div>
+          <div class="settings-section">
+            <h3 id="settings-export-title"></h3>
+            <div class="radio-group" id="settings-export-group" role="radiogroup" aria-labelledby="settings-export-title">
+              <label class="radio-option">
+                <input type="radio" name="settings-export-mode" id="settings-export-source" value="source" checked>
+                <span id="settings-export-source-label"></span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="settings-export-mode" id="settings-export-custom" value="custom">
+                <span id="settings-export-custom-label"></span>
+              </label>
+            </div>
+            <div class="directory-row">
+              <span class="directory-path" id="settings-directory-path" data-testid="settings-directory-path"></span>
+              <button type="button" class="button small" id="settings-choose-directory" data-testid="settings-choose-directory"></button>
+            </div>
+            <p class="field-error" id="settings-directory-error" data-i18n="settings.missingDir" hidden></p>
+          </div>
+          <div class="settings-section">
+            <h3 id="settings-naming-title"></h3>
+            <div class="field-row">
+              <div class="field">
+                <label for="settings-prefix" id="settings-prefix-label"></label>
+                <input type="text" id="settings-prefix" data-testid="settings-prefix" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="field">
+                <label for="settings-suffix" id="settings-suffix-label"></label>
+                <input type="text" id="settings-suffix" data-testid="settings-suffix" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+          </div>
+        </div>
+        <footer class="dialog-footer">
+          <button type="button" class="button" id="settings-reset" data-testid="settings-reset"></button>
+          <span class="spacer"></span>
+          <button type="button" class="button" id="settings-retry-save" data-testid="settings-retry-save" hidden></button>
+          <button type="button" class="button primary" id="settings-close" data-testid="settings-close"></button>
+        </footer>
+      </section>
+
+      <section class="dialog" id="confirm-dialog" data-testid="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" hidden>
+        <header class="dialog-header">
+          <h2 id="confirm-title"></h2>
+        </header>
+        <div class="dialog-body">
+          <p class="dialog-message" id="confirm-message"></p>
+        </div>
+        <footer class="dialog-footer" id="confirm-actions"></footer>
+      </section>
+    </div>
+
+    <div class="toast-region" id="toast-region" data-testid="toast-region" aria-live="polite"></div>
+    <div class="sr-only" id="live-region" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

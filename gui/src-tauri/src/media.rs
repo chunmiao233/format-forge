@@ -12,7 +12,7 @@ use std::os::windows::process::CommandExt;
 
 use format_forge::engine::{EngineProgram, EngineRuntime, FfmpegInvocation};
 use format_forge::error::ReasonCode;
-use format_forge::staging::StagedFile;
+use format_forge::staging::{PublishError, StagedFile};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const CLEANUP_RETRY_INTERVAL: Duration = Duration::from_millis(200);
@@ -44,6 +44,12 @@ impl ToReasonCode for io::Error {
             io::ErrorKind::AlreadyExists => ReasonCode::Exists,
             _ => ReasonCode::Io,
         }
+    }
+}
+
+impl ToReasonCode for PublishError {
+    fn to_reason_code(self) -> ReasonCode {
+        self.reason_code()
     }
 }
 
@@ -472,8 +478,8 @@ fn settle_early_failure(control: &ItemControl, reason: ReasonCode) -> TranscodeO
 fn validate_source(source: &Path) -> Result<(), ReasonCode> {
     match std::fs::symlink_metadata(source) {
         Ok(metadata) if metadata.file_type().is_file() => Ok(()),
-        Ok(_) => Err(ReasonCode::Input),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(ReasonCode::Input),
+        Ok(_) => Err(ReasonCode::Path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(ReasonCode::Path),
         Err(_) => Err(ReasonCode::Io),
     }
 }
@@ -481,8 +487,8 @@ fn validate_source(source: &Path) -> Result<(), ReasonCode> {
 fn validate_target_absent(path: &Path) -> Result<(), ReasonCode> {
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(_) => Err(ReasonCode::Output),
-        Ok(metadata) if metadata.file_type().is_dir() => Err(ReasonCode::Output),
+        Err(_) => Err(ReasonCode::Io),
+        Ok(metadata) if metadata.file_type().is_dir() => Err(ReasonCode::Path),
         Ok(_) => Err(ReasonCode::Exists),
     }
 }

@@ -10,10 +10,13 @@ use std::thread::{self, JoinHandle};
 use serde::Serialize;
 
 use format_forge::engine::{
-    AudioTranscodeSpec, FfmpegInvocation, TranscodeSpec, VideoTranscodeSpec, build_invocation,
+    AudioTranscodeSpec, CommandBuildError, FfmpegInvocation, TranscodeSpec, VideoTranscodeSpec,
+    build_invocation,
 };
 use format_forge::error::ReasonCode as CoreReasonCode;
+use format_forge::image_formats::ImageFormat;
 use format_forge::image_ops::ImageConversionOptions;
+use format_forge::media_formats::{AudioFormat, MediaInputFormat, VideoFormat};
 use format_forge::page_list::PageList;
 use format_forge::pdf::{self, RotationAngle};
 use format_forge::tasks::image::convert_image_item;
@@ -135,10 +138,6 @@ impl ItemReason {
 
 fn core_to_plan(code: CoreReasonCode) -> PlanReasonCode {
     match code {
-        CoreReasonCode::Args => PlanReasonCode::Args,
-        CoreReasonCode::Input => PlanReasonCode::Input,
-        CoreReasonCode::Output => PlanReasonCode::Output,
-        CoreReasonCode::Pool => PlanReasonCode::Pool,
         CoreReasonCode::Special => PlanReasonCode::Special,
         CoreReasonCode::Unsupported => PlanReasonCode::Unsupported,
         CoreReasonCode::Exists => PlanReasonCode::Exists,
@@ -766,6 +765,10 @@ impl QueueManager {
         lock(&self.inner.lifecycle).draining
     }
 
+    pub fn is_running(&self) -> bool {
+        !self.current_done()
+    }
+
     pub fn current_done(&self) -> bool {
         lock(&self.inner.current)
             .as_ref()
@@ -1290,7 +1293,7 @@ fn output_conflicts_source(batch: &Batch, output: &str) -> bool {
     let output_identity = output_metadata
         .as_ref()
         .filter(|_| output_is_plain)
-        .and_then(metadata_identity);
+        .and_then(|metadata| metadata_identity(Path::new(output), metadata, false));
     let output_canonical = if output_is_plain {
         fs::canonicalize(output)
             .ok()
@@ -1324,7 +1327,9 @@ fn output_conflicts_source(batch: &Batch, output: &str) -> bool {
 
         if let Some(output_identity) = output_identity {
             if let Ok(metadata) = fs::symlink_metadata(&source.path) {
-                if metadata_identity(&metadata) == Some(output_identity) {
+                if metadata_identity(Path::new(&source.path), &metadata, false)
+                    == Some(output_identity)
+                {
                     return true;
                 }
             }
@@ -1348,14 +1353,12 @@ fn run_image(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
         }
     };
 
-    let format = batch
-        .target
-        .parse()
-        .map_err(|_| ItemFailure::field(PlanReasonCode::Args, "target"))?;
+    let format = ImageFormat::from_target_name(&batch.target)
+        .ok_or_else(|| ItemFailure::field(PlanReasonCode::Args, "target"))?;
     let dimensions = resize.map(|value| (value.width, value.height));
     let options = ImageConversionOptions::new(format, dimensions, quality);
 
-    convert_image_item(Path::new(&source.path), Path::new(&output.path), &options)
+    convert_image_item(Path::new(&source.path), Path::new(&output.path), options)
         .into_core_unit()
         .map_err(ItemFailure::from_core)
 }
@@ -1369,9 +1372,10 @@ fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
             for source in &task.sources {
                 inputs.push(PathBuf::from(&source.path));
             }
-            let bytes =
-                pdf::merge(&inputs).map_err(|error| ItemFailure::from_core(error.reason_code()))?;
-            write_pdf_output(output, &bytes)
+            write_pdf_output_with(output, |staged| {
+                pdf::merge(&inputs, staged)
+                    .map_err(|error| ItemFailure::from_core(error.reason_code()))
+            })
         }
         FrozenTaskKind::Split => {
             let source = task
@@ -1399,10 +1403,10 @@ fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
                 }
             };
 
-            let bytes = match operation {
+            match operation {
                 PdfOperation::Rotate => {
                     let degrees = angle.unwrap_or(90);
-                    let rotation = RotationAngle::try_from(degrees)
+                    let rotation = RotationAngle::try_from(i32::from(degrees))
                         .map_err(|_| ItemFailure::field(PlanReasonCode::Args, "angle"))?;
                     let selected = match pages {
                         Some(selection) => Some(
@@ -1411,54 +1415,67 @@ fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
                         ),
                         None => None,
                     };
-                    pdf::rotate(source_path, rotation, selected.as_ref())
-                        .map_err(|error| ItemFailure::from_core(error.reason_code()))?
+                    write_pdf_output_with(output, |staged| {
+                        pdf::rotate(source_path, rotation, selected.as_ref(), staged)
+                            .map_err(|error| ItemFailure::from_core(error.reason_code()))
+                    })
                 }
                 PdfOperation::Extract => {
                     let selection =
                         pages.ok_or_else(|| ItemFailure::field(PlanReasonCode::Args, "pages"))?;
                     let parsed = PageList::parse(&selection.raw)
                         .map_err(|_| ItemFailure::field(PlanReasonCode::Args, "pages"))?;
-                    pdf::extract(source_path, &parsed)
-                        .map_err(|error| ItemFailure::from_core(error.reason_code()))?
+                    write_pdf_output_with(output, |staged| {
+                        pdf::extract(source_path, &parsed, staged)
+                            .map_err(|error| ItemFailure::from_core(error.reason_code()))
+                    })
                 }
-                PdfOperation::Compress => pdf::compress(source_path)
-                    .map_err(|error| ItemFailure::from_core(error.reason_code()))?,
+                PdfOperation::Compress => write_pdf_output_with(output, |staged| {
+                    pdf::compress(source_path, staged)
+                        .map_err(|error| ItemFailure::from_core(error.reason_code()))
+                }),
                 PdfOperation::Merge | PdfOperation::Split => {
-                    return Err(ItemFailure::field(PlanReasonCode::Internal, "operation"));
+                    Err(ItemFailure::field(PlanReasonCode::Internal, "operation"))
                 }
-            };
-
-            write_pdf_output(output, &bytes)
+            }
         }
     }
 }
 
-fn write_pdf_output(output: &FrozenOutput, bytes: &[u8]) -> Result<(), ItemFailure> {
+fn write_pdf_output_with<F>(output: &FrozenOutput, write: F) -> Result<(), ItemFailure>
+where
+    F: FnOnce(&Path) -> Result<(), ItemFailure>,
+{
     let final_path = Path::new(&output.path);
     let parent = final_path
         .parent()
         .ok_or_else(|| ItemFailure::field(PlanReasonCode::Internal, "output"))?;
 
-    let mut temporary = tempfile::Builder::new()
+    // Reserve a unique name inside the target directory, then free it again:
+    // the core PDF writers refuse to overwrite an existing path, so they
+    // receive the reserved-but-absent staged path and create it themselves.
+    let staged = tempfile::Builder::new()
         .prefix(".format-forge-")
         .tempfile_in(parent)
         .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
-    temporary
-        .write_all(bytes)
-        .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
-    temporary
-        .flush()
-        .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
-    temporary
-        .as_file()
-        .sync_all()
+    let staged_path = staged.path().to_path_buf();
+    drop(staged);
+    std::fs::remove_file(&staged_path)
         .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
 
-    let persisted = temporary
-        .persist_noclobber(final_path)
-        .map_err(|error| ItemFailure::from_core(io_reason(error.error.kind())))?;
-    drop(persisted);
+    if let Err(error) = write(&staged_path) {
+        let _ = std::fs::remove_file(&staged_path);
+        return Err(error);
+    }
+
+    // Publish without overwriting: hard-link into place, then drop the
+    // staged name. Both paths share a directory, so linking cannot cross
+    // filesystems.
+    if let Err(error) = std::fs::hard_link(&staged_path, final_path) {
+        let _ = std::fs::remove_file(&staged_path);
+        return Err(ItemFailure::from_core(io_reason(error.kind())));
+    }
+    let _ = std::fs::remove_file(&staged_path);
     Ok(())
 }
 
@@ -1466,6 +1483,20 @@ fn require_output(task: &FrozenTask) -> Result<&FrozenOutput, ItemFailure> {
     task.output
         .as_ref()
         .ok_or_else(|| ItemFailure::field(PlanReasonCode::Internal, "output"))
+}
+
+fn command_build_reason(error: CommandBuildError) -> CoreReasonCode {
+    match error {
+        CommandBuildError::ProgramNotAbsolute | CommandBuildError::ProgramNotLocal => {
+            CoreReasonCode::Engine
+        }
+        CommandBuildError::SourceNotAbsolute
+        | CommandBuildError::SourceNotLocal
+        | CommandBuildError::OutputNotAbsolute
+        | CommandBuildError::OutputNotLocal => CoreReasonCode::Path,
+        CommandBuildError::BitrateNotAllowed(_)
+        | CommandBuildError::BitrateNotAcceptedForLossless(_) => CoreReasonCode::Limit,
+    }
 }
 
 fn run_media(
@@ -1502,18 +1533,39 @@ fn run_media(
         |executable, temporary| {
             let spec = match options {
                 PreparedOptions::Audio { bitrate } => {
-                    let format: _ = target.parse().map_err(|_| CoreReasonCode::Internal)?;
-                    let audio = AudioTranscodeSpec::new(format, *bitrate);
-                    TranscodeSpec::Audio(audio)
+                    let target_format =
+                        AudioFormat::from_name(&target).ok_or(CoreReasonCode::Internal)?;
+                    let source_extension =
+                        source_path.extension().ok_or(CoreReasonCode::Internal)?;
+                    let source_format =
+                        MediaInputFormat::from_audio_entry_extension(source_extension)
+                            .ok_or(CoreReasonCode::Internal)?;
+                    let bitrate_kbps = (*bitrate)
+                        .map(u16::try_from)
+                        .transpose()
+                        .map_err(|_| CoreReasonCode::Internal)?;
+                    TranscodeSpec::Audio(AudioTranscodeSpec {
+                        source: source_format,
+                        target: target_format,
+                        bitrate_kbps,
+                    })
                 }
                 PreparedOptions::Video { mute } => {
-                    let format: _ = target.parse().map_err(|_| CoreReasonCode::Internal)?;
-                    let video = VideoTranscodeSpec::new(format, *mute);
-                    TranscodeSpec::Video(video)
+                    let target_format =
+                        VideoFormat::from_name(&target).ok_or(CoreReasonCode::Internal)?;
+                    let source_extension =
+                        source_path.extension().ok_or(CoreReasonCode::Internal)?;
+                    let source_format = VideoFormat::from_extension(source_extension)
+                        .ok_or(CoreReasonCode::Internal)?;
+                    TranscodeSpec::Video(VideoTranscodeSpec {
+                        source: source_format,
+                        target: target_format,
+                        mute: *mute,
+                    })
                 }
                 _ => return Err(CoreReasonCode::Internal),
             };
-            build_invocation(executable, &spec, source_path, temporary).into_invocation_result()
+            build_invocation(executable, source_path, temporary, spec).map_err(command_build_reason)
         },
     );
 
@@ -1598,17 +1650,23 @@ struct FileIdentity {
 }
 
 #[cfg(windows)]
-fn metadata_identity(metadata: &Metadata) -> Option<FileIdentity> {
-    use std::os::windows::fs::MetadataExt;
-
+fn metadata_identity(path: &Path, _metadata: &Metadata, follow: bool) -> Option<FileIdentity> {
+    // The std Windows MetadataExt volume/index accessors are unstable, so
+    // the identity comes from the core crate's handle-based platform code.
+    let identity = if follow {
+        format_forge::platform::file_identity(path)
+    } else {
+        format_forge::platform::file_identity_no_follow(path)
+    }
+    .ok()?;
     Some(FileIdentity {
-        volume: u64::from(metadata.volume_serial_number()?),
-        index: metadata.file_index()?,
+        volume: identity.volume(),
+        index: identity.index(),
     })
 }
 
 #[cfg(unix)]
-fn metadata_identity(metadata: &Metadata) -> Option<FileIdentity> {
+fn metadata_identity(_path: &Path, metadata: &Metadata, _follow: bool) -> Option<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
 
     Some(FileIdentity {
@@ -1618,7 +1676,7 @@ fn metadata_identity(metadata: &Metadata) -> Option<FileIdentity> {
 }
 
 #[cfg(not(any(windows, unix)))]
-fn metadata_identity(_metadata: &Metadata) -> Option<FileIdentity> {
+fn metadata_identity(_path: &Path, _metadata: &Metadata, _follow: bool) -> Option<FileIdentity> {
     None
 }
 

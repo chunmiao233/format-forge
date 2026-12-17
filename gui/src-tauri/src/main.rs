@@ -296,7 +296,9 @@ fn finish_then_exit(state: State<'_, Arc<AppService>>, app: AppHandle) -> Result
 
 fn main() {
     let settings = open_settings();
-    let engine = Arc::new(media::MediaEngine::new());
+    let engine = Arc::new(media::MediaEngine::new(
+        format_forge::engine::EngineRuntime::new(),
+    ));
     let queue = Arc::new(queue::Queue::new(engine.clone()));
     let service = Arc::new(AppService {
         settings: Arc::new(settings),
@@ -790,6 +792,27 @@ impl CancelOutcome for bool {
 impl<T> CancelOutcome for Result<T, PlanIssue> {
     fn into_command(self) -> Result<(), PlanIssue> {
         self.map(|_| ())
+    }
+}
+
+impl CancelOutcome for queue::CancelOutcome {
+    fn into_command(self) -> Result<(), PlanIssue> {
+        match self {
+            queue::CancelOutcome::Accepted
+            | queue::CancelOutcome::AlreadyCancelling
+            | queue::CancelOutcome::AlreadyCancelled
+            | queue::CancelOutcome::EnteredSave
+            | queue::CancelOutcome::Finished => Ok(()),
+            queue::CancelOutcome::NotCancellable => {
+                Err(PlanIssue::new(ReasonCode::Args).with_field("state"))
+            }
+            queue::CancelOutcome::InvalidBatch => {
+                Err(PlanIssue::new(ReasonCode::Args).with_field("batch"))
+            }
+            queue::CancelOutcome::ItemNotFound => {
+                Err(PlanIssue::new(ReasonCode::Args).with_field("id"))
+            }
+        }
     }
 }
 

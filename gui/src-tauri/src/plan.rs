@@ -1954,7 +1954,9 @@ fn validate_output_against_sources(
                     return Err(PlanIssue::new(ReasonCode::Output));
                 }
                 if metadata.is_file() {
-                    if let Some(identity) = metadata_identity(&metadata) {
+                    if let Some(identity) =
+                        metadata_identity(Path::new(&output.path), &metadata, false)
+                    {
                         if source_identities.contains(&identity) {
                             return Err(PlanIssue::new(ReasonCode::Output));
                         }
@@ -2058,7 +2060,7 @@ fn probe_source(path_text: &str) -> Result<Probe, RejectReason> {
     Ok(Probe {
         name,
         bytes: handle_metadata.len(),
-        identity: metadata_identity(&handle_metadata),
+        identity: metadata_identity(&path, &handle_metadata, true),
         canonical_path,
         canonical_key,
     })
@@ -2250,17 +2252,23 @@ fn probe_dedupe_key(probe: &Probe) -> String {
 }
 
 #[cfg(windows)]
-fn metadata_identity(metadata: &Metadata) -> Option<FileIdentity> {
-    use std::os::windows::fs::MetadataExt;
-
+fn metadata_identity(path: &Path, _metadata: &Metadata, follow: bool) -> Option<FileIdentity> {
+    // The std Windows MetadataExt volume/index accessors are unstable, so
+    // the identity comes from the core crate's handle-based platform code.
+    let identity = if follow {
+        format_forge::platform::file_identity(path)
+    } else {
+        format_forge::platform::file_identity_no_follow(path)
+    }
+    .ok()?;
     Some(FileIdentity {
-        volume: u64::from(metadata.volume_serial_number()?),
-        index: metadata.file_index()?,
+        volume: identity.volume(),
+        index: identity.index(),
     })
 }
 
 #[cfg(unix)]
-fn metadata_identity(metadata: &Metadata) -> Option<FileIdentity> {
+fn metadata_identity(_path: &Path, metadata: &Metadata, _follow: bool) -> Option<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
 
     Some(FileIdentity {
@@ -2270,7 +2278,7 @@ fn metadata_identity(metadata: &Metadata) -> Option<FileIdentity> {
 }
 
 #[cfg(not(any(windows, unix)))]
-fn metadata_identity(_metadata: &Metadata) -> Option<FileIdentity> {
+fn metadata_identity(_path: &Path, _metadata: &Metadata, _follow: bool) -> Option<FileIdentity> {
     None
 }
 

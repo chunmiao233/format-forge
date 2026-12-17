@@ -28,18 +28,8 @@ fn reopen_smoke_outputs() {
     verify_media_outputs(&root);
 
     let split_dir = root.join("book.pages");
-    verify_single_page_pdf(
-        &split_dir.join("page-0001.pdf"),
-        1,
-        PAGE1_MEDIA,
-        PAGE1_CROP,
-    );
-    verify_single_page_pdf(
-        &split_dir.join("page-0002.pdf"),
-        2,
-        PAGE2_MEDIA,
-        PAGE2_CROP,
-    );
+    verify_single_page_pdf(&split_dir.join("page-0001.pdf"), 1, PAGE1_MEDIA, PAGE1_CROP);
+    verify_single_page_pdf(&split_dir.join("page-0002.pdf"), 2, PAGE2_MEDIA, PAGE2_CROP);
     verify_joined_pdf(&split_dir.join("joined.pdf"));
 }
 
@@ -136,7 +126,8 @@ fn verify_media_outputs(root: &Path) {
 
     let webm_path = root.join("clip.webm");
     assert_regular_nonempty(&webm_path);
-    let bytes = fs::read(&webm_path).unwrap_or_else(|_| panic!("cannot read {}", webm_path.display()));
+    let bytes =
+        fs::read(&webm_path).unwrap_or_else(|_| panic!("cannot read {}", webm_path.display()));
     assert!(
         bytes.len() >= 4 && bytes[..4] == [0x1A, 0x45, 0xDF, 0xA3],
         "clip.webm does not begin with an EBML header"
@@ -284,13 +275,7 @@ impl RawPdf {
                     )
                 };
 
-            objects.insert(
-                object_id,
-                RawObject {
-                    dictionary,
-                    stream,
-                },
-            );
+            objects.insert(object_id, RawObject { dictionary, stream });
             position = next_position;
         }
 
@@ -374,8 +359,8 @@ impl RawPdf {
 
     fn content_bytes(&self, page_id: u32) -> Vec<u8> {
         let page_dictionary = &self.object(page_id).dictionary;
-        let content_refs = parse_ref_or_list_after_key(page_dictionary, b"/Contents")
-            .unwrap_or_default();
+        let content_refs =
+            parse_ref_or_list_after_key(page_dictionary, b"/Contents").unwrap_or_default();
         let mut content = Vec::new();
 
         for content_id in content_refs {
@@ -412,10 +397,7 @@ fn skip_whitespace(data: &[u8], mut position: usize) -> usize {
         }
 
         if position < data.len() && data[position] == b'%' {
-            while position < data.len()
-                && data[position] != b'\n'
-                && data[position] != b'\r'
-            {
+            while position < data.len() && data[position] != b'\n' && data[position] != b'\r' {
                 position += 1;
             }
             continue;
@@ -476,7 +458,9 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
     }
-    haystack.windows(needle.len()).position(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 fn find_keyword(data: &[u8], start: usize, word: &[u8]) -> Option<usize> {
@@ -549,8 +533,7 @@ fn parse_reference(data: &[u8], position: usize) -> Option<(u32, usize)> {
     if generation_position == after_number {
         return None;
     }
-    let (_generation, after_generation) =
-        parse_unsigned_integer(data, generation_position)?;
+    let (_generation, after_generation) = parse_unsigned_integer(data, generation_position)?;
 
     let marker_position = skip_whitespace(data, after_generation);
     if marker_position == after_generation || data.get(marker_position) != Some(&b'R') {

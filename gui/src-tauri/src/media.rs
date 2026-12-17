@@ -77,9 +77,7 @@ impl MediaEngine {
         }
 
         let result = match slot.runtime.as_mut() {
-            Some(runtime) => runtime
-                .program()
-                .map_err(|_| ReasonCode::Engine),
+            Some(runtime) => runtime.program().map_err(|_| ReasonCode::Engine),
             None => Err(ReasonCode::Engine),
         };
 
@@ -176,8 +174,7 @@ impl ProgressHandle {
         } else {
             match (data.processed_us, data.duration_us) {
                 (Some(processed), Some(duration)) if duration > 0 => {
-                    let value =
-                        (processed as u128 * 100u128) / duration as u128;
+                    let value = (processed as u128 * 100u128) / duration as u128;
                     Some(value.min(99) as u8)
                 }
                 _ => None,
@@ -252,9 +249,9 @@ impl ItemControl {
             }
             ControlPhase::Cancelling => CancelReply::AlreadyCancelling,
             ControlPhase::Saving => CancelReply::EnteredSave,
-            ControlPhase::Succeeded
-            | ControlPhase::Failed
-            | ControlPhase::Cancelled => CancelReply::Finished,
+            ControlPhase::Succeeded | ControlPhase::Failed | ControlPhase::Cancelled => {
+                CancelReply::Finished
+            }
         }
     }
 
@@ -361,10 +358,7 @@ fn file_stamp(path: &Path) -> Option<FileStamp> {
     })
 }
 
-fn cleanup_temp_path(
-    path: &Path,
-    expected: Option<FileStamp>,
-) -> Result<(), PathBuf> {
+fn cleanup_temp_path(path: &Path, expected: Option<FileStamp>) -> Result<(), PathBuf> {
     if std::fs::symlink_metadata(path).is_err() {
         return Ok(());
     }
@@ -387,9 +381,7 @@ fn cleanup_temp_path(
             return Err(path.to_path_buf());
         }
 
-        if std::fs::remove_file(path).is_ok()
-            && std::fs::symlink_metadata(path).is_err()
-        {
+        if std::fs::remove_file(path).is_ok() && std::fs::symlink_metadata(path).is_err() {
             return Ok(());
         }
     }
@@ -469,10 +461,7 @@ fn settle_failure(
     }
 }
 
-fn settle_early_failure(
-    control: &ItemControl,
-    reason: ReasonCode,
-) -> TranscodeOutcome {
+fn settle_early_failure(control: &ItemControl, reason: ReasonCode) -> TranscodeOutcome {
     if control.finish_failure_or_cancel() {
         TranscodeOutcome::Cancelled
     } else {
@@ -484,9 +473,7 @@ fn validate_source(source: &Path) -> Result<(), ReasonCode> {
     match std::fs::symlink_metadata(source) {
         Ok(metadata) if metadata.file_type().is_file() => Ok(()),
         Ok(_) => Err(ReasonCode::Input),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            Err(ReasonCode::Input)
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(ReasonCode::Input),
         Err(_) => Err(ReasonCode::Io),
     }
 }
@@ -495,18 +482,14 @@ fn validate_target_absent(path: &Path) -> Result<(), ReasonCode> {
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err(ReasonCode::Output),
-        Ok(metadata) if metadata.file_type().is_dir() => {
-            Err(ReasonCode::Output)
-        }
+        Ok(metadata) if metadata.file_type().is_dir() => Err(ReasonCode::Output),
         Ok(_) => Err(ReasonCode::Exists),
     }
 }
 
 fn validate_staged_output(path: &Path) -> Result<(), ReasonCode> {
     match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            Err(ReasonCode::Transcode)
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(ReasonCode::Transcode),
         Err(_) => Err(ReasonCode::Io),
         Ok(metadata) => {
             if metadata.file_type().is_file() && metadata.len() > 0 {
@@ -518,12 +501,9 @@ fn validate_staged_output(path: &Path) -> Result<(), ReasonCode> {
     }
 }
 
-fn make_gui_command(
-    invocation: &FfmpegInvocation,
-) -> Result<Command, ReasonCode> {
+fn make_gui_command(invocation: &FfmpegInvocation) -> Result<Command, ReasonCode> {
     let original = invocation.command();
-    let mut args: Vec<OsString> =
-        original.get_args().map(OsStr::to_os_string).collect();
+    let mut args: Vec<OsString> = original.get_args().map(OsStr::to_os_string).collect();
 
     let first_input = args
         .iter()
@@ -547,21 +527,14 @@ fn make_gui_command(
         }
     }
 
-    let value_index =
-        loglevel_value_index.ok_or(ReasonCode::Internal)?;
+    let value_index = loglevel_value_index.ok_or(ReasonCode::Internal)?;
     if value_index >= first_input {
         return Err(ReasonCode::Internal);
     }
     args[value_index] = OsString::from("info");
 
     let mut full_args = Vec::with_capacity(args.len() + 5);
-    for item in [
-        "-nostats",
-        "-stats_period",
-        "0.25",
-        "-progress",
-        "pipe:1",
-    ] {
+    for item in ["-nostats", "-stats_period", "0.25", "-progress", "pipe:1"] {
         full_args.push(OsString::from(item));
     }
     full_args.extend(args);
@@ -646,11 +619,8 @@ fn wait_for_child(
     }
 }
 
-fn drain_lines<R, F>(
-    mut reader: R,
-    failure: &AtomicBool,
-    mut on_line: F,
-) where
+fn drain_lines<R, F>(mut reader: R, failure: &AtomicBool, mut on_line: F)
+where
     R: Read,
     F: FnMut(&[u8]),
 {
@@ -717,18 +687,13 @@ pub fn parse_nonnegative_u64(bytes: &[u8]) -> Option<u64> {
         if !byte.is_ascii_digit() {
             return None;
         }
-        value = value
-            .checked_mul(10)?
-            .checked_add(u64::from(byte - b'0'))?;
+        value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
     }
     Some(value)
 }
 
 fn parse_two_digits(bytes: &[u8]) -> Option<u32> {
-    if bytes.len() < 2
-        || !bytes[0].is_ascii_digit()
-        || !bytes[1].is_ascii_digit()
-    {
+    if bytes.len() < 2 || !bytes[0].is_ascii_digit() || !bytes[1].is_ascii_digit() {
         return None;
     }
     Some(u32::from(bytes[0] - b'0') * 10 + u32::from(bytes[1] - b'0'))
@@ -754,8 +719,7 @@ pub fn parse_duration_line(line: &[u8]) -> Option<u64> {
     if index == hours_start {
         return None;
     }
-    let hours =
-        parse_nonnegative_u64(&value[hours_start..index])?;
+    let hours = parse_nonnegative_u64(&value[hours_start..index])?;
 
     if value.get(index) != Some(&b':') {
         return None;
@@ -789,8 +753,7 @@ pub fn parse_duration_line(line: &[u8]) -> Option<u64> {
     let mut fraction_us = 0u64;
     while index < value.len() && value[index].is_ascii_digit() {
         if fraction_digits < 6 {
-            fraction_us = fraction_us * 10
-                + u64::from(value[index] - b'0');
+            fraction_us = fraction_us * 10 + u64::from(value[index] - b'0');
         }
         fraction_digits += 1;
         index += 1;
@@ -815,11 +778,7 @@ pub fn parse_duration_line(line: &[u8]) -> Option<u64> {
         .checked_mul(1_000_000)?
         .checked_add(fraction_us)?;
 
-    if micros == 0 {
-        None
-    } else {
-        Some(micros)
-    }
+    if micros == 0 { None } else { Some(micros) }
 }
 
 #[derive(Default)]
@@ -833,28 +792,20 @@ impl StdoutProgressParser {
         Self::default()
     }
 
-    pub fn feed(
-        &mut self,
-        line: &[u8],
-        progress: &ProgressHandle,
-    ) {
+    pub fn feed(&mut self, line: &[u8], progress: &ProgressHandle) {
         if self.ended {
             return;
         }
 
         let line = trim_cr(line);
-        let Some(separator) =
-            line.iter().position(|byte| *byte == b'=')
-        else {
+        let Some(separator) = line.iter().position(|byte| *byte == b'=') else {
             return;
         };
 
         let key = &line[..separator];
         let value = &line[separator + 1..];
 
-        if key == b"progress"
-            && (value == b"continue" || value == b"end")
-        {
+        if key == b"progress" && (value == b"continue" || value == b"end") {
             if let Some(processed) = self.group_max.take() {
                 progress.note_processed(processed);
             }
@@ -866,10 +817,7 @@ impl StdoutProgressParser {
 
         if key == b"out_time_us" {
             if let Some(processed) = parse_nonnegative_u64(value) {
-                self.group_max = Some(
-                    self.group_max
-                        .map_or(processed, |old| old.max(processed)),
-                );
+                self.group_max = Some(self.group_max.map_or(processed, |old| old.max(processed)));
             }
         }
     }
@@ -886,11 +834,7 @@ impl DurationScanner {
         Self::default()
     }
 
-    pub fn feed(
-        &mut self,
-        line: &[u8],
-        progress: &ProgressHandle,
-    ) {
+    pub fn feed(&mut self, line: &[u8], progress: &ProgressHandle) {
         if self.finished {
             return;
         }
@@ -903,9 +847,7 @@ impl DurationScanner {
             return;
         }
 
-        if line.starts_with(b"Stream mapping:")
-            || line.starts_with(b"Output #0")
-        {
+        if line.starts_with(b"Stream mapping:") || line.starts_with(b"Output #0") {
             self.finished = true;
             return;
         }
@@ -928,10 +870,7 @@ pub fn run_transcode<F>(
     build: F,
 ) -> TranscodeOutcome
 where
-    F: FnOnce(
-        &Path,
-        &Path,
-    ) -> Result<FfmpegInvocation, ReasonCode>,
+    F: FnOnce(&Path, &Path) -> Result<FfmpegInvocation, ReasonCode>,
 {
     if !control.begin_prepare() {
         return TranscodeOutcome::Cancelled;
@@ -956,10 +895,7 @@ where
     let program = match engine.acquire_program() {
         Ok(program) => program,
         Err(_) => {
-            return settle_early_failure(
-                control,
-                ReasonCode::Engine,
-            );
+            return settle_early_failure(control, ReasonCode::Engine);
         }
     };
 
@@ -967,9 +903,7 @@ where
         return settle_early_failure(control, ReasonCode::Transcode);
     }
 
-    let staged = match StagedFile::new(final_output)
-        .map_err(ToReasonCode::to_reason_code)
-    {
+    let staged = match StagedFile::new(final_output).map_err(ToReasonCode::to_reason_code) {
         Ok(staged) => staged,
         Err(reason) => {
             return settle_early_failure(control, reason);
@@ -978,13 +912,12 @@ where
     let guard = StagedGuard::new(staged);
 
     let executable = program.executable().to_path_buf();
-    let invocation =
-        match build(&executable, guard.temp_path()) {
-            Ok(invocation) => invocation,
-            Err(reason) => {
-                return settle_failure(control, guard, reason);
-            }
-        };
+    let invocation = match build(&executable, guard.temp_path()) {
+        Ok(invocation) => invocation,
+        Err(reason) => {
+            return settle_failure(control, guard, reason);
+        }
+    };
 
     let mut command = match make_gui_command(&invocation) {
         Ok(command) => command,
@@ -995,44 +928,26 @@ where
     drop(invocation);
 
     if control.wants_cancel() {
-        return settle_failure(
-            control,
-            guard,
-            ReasonCode::Transcode,
-        );
+        return settle_failure(control, guard, ReasonCode::Transcode);
     }
 
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(_) => {
-            return settle_failure(
-                control,
-                guard,
-                ReasonCode::Engine,
-            );
+            return settle_failure(control, guard, ReasonCode::Engine);
         }
     };
 
-    let (Some(stdout), Some(stderr)) =
-        (child.stdout.take(), child.stderr.take())
-    else {
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         stop_child(&mut child, control);
-        return settle_failure(
-            control,
-            guard,
-            ReasonCode::Engine,
-        );
+        return settle_failure(control, guard, ReasonCode::Engine);
     };
 
     if control.wants_cancel() {
         stop_child(&mut child, control);
         drop(stdout);
         drop(stderr);
-        return settle_failure(
-            control,
-            guard,
-            ReasonCode::Transcode,
-        );
+        return settle_failure(control, guard, ReasonCode::Transcode);
     }
 
     let reader_failure = Arc::new(AtomicBool::new(false));
@@ -1051,11 +966,7 @@ where
         Err(_) => {
             stop_child(&mut child, control);
             drop(stderr);
-            return settle_failure(
-                control,
-                guard,
-                ReasonCode::Engine,
-            );
+            return settle_failure(control, guard, ReasonCode::Engine);
         }
     };
 
@@ -1073,11 +984,7 @@ where
         Err(_) => {
             stop_child(&mut child, control);
             let _ = out_handle.join();
-            return settle_failure(
-                control,
-                guard,
-                ReasonCode::Engine,
-            );
+            return settle_failure(control, guard, ReasonCode::Engine);
         }
     };
 
@@ -1085,8 +992,7 @@ where
         stop_child(&mut child, control);
     }
 
-    let disposition =
-        wait_for_child(&mut child, control, &reader_failure);
+    let disposition = wait_for_child(&mut child, control, &reader_failure);
 
     let out_panicked = out_handle.join().is_err();
     let err_panicked = err_handle.join().is_err();
@@ -1094,72 +1000,38 @@ where
 
     let status = match disposition {
         WaitDisposition::Cancelled => {
-            return settle_failure(
-                control,
-                guard,
-                ReasonCode::Transcode,
-            );
+            return settle_failure(control, guard, ReasonCode::Transcode);
         }
         WaitDisposition::ReaderFailed => {
-            return settle_failure(
-                control,
-                guard,
-                ReasonCode::Engine,
-            );
+            return settle_failure(control, guard, ReasonCode::Engine);
         }
         WaitDisposition::WaitFailed => {
-            return settle_failure(
-                control,
-                guard,
-                ReasonCode::Engine,
-            );
+            return settle_failure(control, guard, ReasonCode::Engine);
         }
         WaitDisposition::Exited(status) => status,
     };
 
     if reader_failed {
-        return settle_failure(
-            control,
-            guard,
-            ReasonCode::Engine,
-        );
+        return settle_failure(control, guard, ReasonCode::Engine);
     }
     if out_panicked || err_panicked {
-        return settle_failure(
-            control,
-            guard,
-            ReasonCode::Internal,
-        );
+        return settle_failure(control, guard, ReasonCode::Internal);
     }
     if !status.success() {
-        return settle_failure(
-            control,
-            guard,
-            ReasonCode::Transcode,
-        );
+        return settle_failure(control, guard, ReasonCode::Transcode);
     }
 
-    if let Err(reason) =
-        validate_staged_output(guard.temp_path())
-    {
+    if let Err(reason) = validate_staged_output(guard.temp_path()) {
         return settle_failure(control, guard, reason);
     }
 
     if control.wants_cancel() {
-        return settle_failure(
-            control,
-            guard,
-            ReasonCode::Transcode,
-        );
+        return settle_failure(control, guard, ReasonCode::Transcode);
     }
 
     match control.gate_commit() {
         CommitDecision::Cancelled => {
-            return settle_failure(
-                control,
-                guard,
-                ReasonCode::Transcode,
-            );
+            return settle_failure(control, guard, ReasonCode::Transcode);
         }
         CommitDecision::Allowed => {}
     }
@@ -1167,9 +1039,7 @@ where
     let (staged, temp_path, stamp) = guard.into_staged();
     let commit_result = {
         let mut staged = staged;
-        staged
-            .commit()
-            .map_err(ToReasonCode::to_reason_code)
+        staged.commit().map_err(ToReasonCode::to_reason_code)
     };
 
     match commit_result {

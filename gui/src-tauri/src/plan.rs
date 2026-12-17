@@ -24,9 +24,7 @@ pub const MAX_PATH_UTF16: usize = 32_767;
 const IMAGE_INPUTS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "tif", "avif",
 ];
-const AUDIO_INPUTS: &[&str] = &[
-    "mp3", "wav", "flac", "ogg", "m4a", "aac", "opus",
-];
+const AUDIO_INPUTS: &[&str] = &["mp3", "wav", "flac", "ogg", "m4a", "aac", "opus"];
 const VIDEO_INPUTS: &[&str] = &["mp4", "mkv", "webm", "mov", "avi"];
 const PDF_INPUTS: &[&str] = &["pdf"];
 const AUDIO_BITRATES: [i64; 7] = [64, 96, 128, 160, 192, 256, 320];
@@ -169,15 +167,10 @@ pub struct SectionCapability {
 
 pub fn capability_table() -> CapabilityTable {
     CapabilityTable {
-        sections: [
-            Section::Image,
-            Section::Audio,
-            Section::Video,
-            Section::Pdf,
-        ]
-        .into_iter()
-        .map(Section::capability)
-        .collect(),
+        sections: [Section::Image, Section::Audio, Section::Video, Section::Pdf]
+            .into_iter()
+            .map(Section::capability)
+            .collect(),
     }
 }
 
@@ -290,12 +283,7 @@ fn field_issue(field: &str) -> PlanIssue {
     PlanIssue::new(ReasonCode::Args).with_field(field)
 }
 
-fn limit_issue(
-    key: LimitKey,
-    measured: u64,
-    unit: MeasureUnit,
-    bound: u64,
-) -> PlanIssue {
+fn limit_issue(key: LimitKey, measured: u64, unit: MeasureUnit, bound: u64) -> PlanIssue {
     PlanIssue {
         code: ReasonCode::Limit,
         field: None,
@@ -494,11 +482,7 @@ pub struct PageSelection {
 
 impl PageSelection {
     pub fn max_page(&self) -> u64 {
-        self.ranges
-            .iter()
-            .map(|range| range.end)
-            .max()
-            .unwrap_or(0)
+        self.ranges.iter().map(|range| range.end).max().unwrap_or(0)
     }
 }
 
@@ -687,9 +671,8 @@ impl Planner {
             }
         }
 
-        let allow_duplicates =
-            section == Section::Pdf
-                && operation.unwrap_or(PdfOperation::Merge) == PdfOperation::Merge;
+        let allow_duplicates = section == Section::Pdf
+            && operation.unwrap_or(PdfOperation::Merge) == PdfOperation::Merge;
         let mut accepted = Vec::new();
         let mut rejected = Vec::new();
         let mut changed = false;
@@ -713,9 +696,7 @@ impl Planner {
             };
 
             let extension = match split_extension(&probe.name) {
-                Some((_, extension)) if !extension.is_empty() => {
-                    extension.to_ascii_lowercase()
-                }
+                Some((_, extension)) if !extension.is_empty() => extension.to_ascii_lowercase(),
                 _ => {
                     rejected.push(RejectedPath {
                         name: probe.name,
@@ -1002,17 +983,11 @@ fn build_plan_locked(
             }
             let subject = match choice {
                 OverrideChoice::Explicit(value) => value.to_owned(),
-                OverrideChoice::Default => default_subject(
-                    section,
-                    operation,
-                    &input_ext,
-                    target_text,
-                    &base,
-                    false,
-                ),
+                OverrideChoice::Default => {
+                    default_subject(section, operation, &input_ext, target_text, &base, false)
+                }
             };
-            let (tail, kind) = if section == Section::Pdf
-                && operation == Some(PdfOperation::Split)
+            let (tail, kind) = if section == Section::Pdf && operation == Some(PdfOperation::Split)
             {
                 (".pages".to_owned(), OutputKind::Directory)
             } else {
@@ -1136,10 +1111,7 @@ fn build_plan_locked(
     for (index, row) in builds.iter().enumerate() {
         if row.issue.is_none() {
             if let Some(output) = row.output.as_ref() {
-                entries.push((
-                    normalize_compare(&output.path),
-                    TaskKey::Row(index),
-                ));
+                entries.push((normalize_compare(&output.path), TaskKey::Row(index)));
             }
         }
     }
@@ -1158,10 +1130,7 @@ fn build_plan_locked(
                 );
             }
             TaskKey::Merged => {
-                set_issue(
-                    &mut merged_issue,
-                    PlanIssue::new(ReasonCode::Collision),
-                );
+                set_issue(&mut merged_issue, PlanIssue::new(ReasonCode::Collision));
             }
         }
     }
@@ -1224,10 +1193,7 @@ fn build_plan_locked(
                     Some(PdfOperation::Rotate) | Some(PdfOperation::Extract)
                 ) && requested_max.is_some_and(|max_page| max_page > PDF_MAX_PAGES)
                 {
-                    set_issue(
-                        &mut row.issue,
-                        PlanIssue::new(ReasonCode::PageRange),
-                    );
+                    set_issue(&mut row.issue, PlanIssue::new(ReasonCode::PageRange));
                 }
             }
             _ => {}
@@ -1235,11 +1201,7 @@ fn build_plan_locked(
     }
 
     if is_merge && merged_issue.is_none() && merged_output.is_some() {
-        let max_source = builds
-            .iter()
-            .map(|row| row.bytes)
-            .max()
-            .unwrap_or(0);
+        let max_source = builds.iter().map(|row| row.bytes).max().unwrap_or(0);
         let total = builds
             .iter()
             .fold(0_u64, |sum, row| sum.saturating_add(row.bytes));
@@ -1345,9 +1307,7 @@ fn build_plan_locked(
             });
         } else {
             for row in &response.rows {
-                let kind = if section == Section::Pdf
-                    && operation == Some(PdfOperation::Split)
-                {
+                let kind = if section == Section::Pdf && operation == Some(PdfOperation::Split) {
                     FrozenTaskKind::Split
                 } else {
                     FrozenTaskKind::Single
@@ -1403,11 +1363,7 @@ fn first_blocker(response: &PlanResponse) -> PlanIssue {
     if let Some(issue) = response.merged_issue.as_ref() {
         return issue.clone();
     }
-    if let Some(issue) = response
-        .rows
-        .iter()
-        .find_map(|row| row.issue.as_ref())
-    {
+    if let Some(issue) = response.rows.iter().find_map(|row| row.issue.as_ref()) {
         return issue.clone();
     }
     PlanIssue::new(ReasonCode::Args)
@@ -1488,17 +1444,13 @@ fn validate_export(
         }
         ExportMode::Custom => {
             let Some(directory) = export.directory.as_deref() else {
-                shared.push(
-                    PlanIssue::new(ReasonCode::Output).with_field("export.directory"),
-                );
+                shared.push(PlanIssue::new(ReasonCode::Output).with_field("export.directory"));
                 return (ExportMode::Custom, None);
             };
             match validate_directory(directory) {
                 Ok(canonical) => (ExportMode::Custom, Some(canonical)),
                 Err(_) => {
-                    shared.push(
-                        PlanIssue::new(ReasonCode::Output).with_field("export.directory"),
-                    );
+                    shared.push(PlanIssue::new(ReasonCode::Output).with_field("export.directory"));
                     (ExportMode::Custom, None)
                 }
             }
@@ -1722,9 +1674,7 @@ fn prepare_options(
                         }
                     }
                 }
-                PdfOperation::Merge
-                | PdfOperation::Split
-                | PdfOperation::Compress => {
+                PdfOperation::Merge | PdfOperation::Split | PdfOperation::Compress => {
                     if options.angle.is_some() {
                         valid = false;
                         shared.push(field_issue("angle"));
@@ -1876,12 +1826,7 @@ fn default_subject(
     }
 }
 
-fn build_component(
-    prefix: &str,
-    subject: &str,
-    suffix: &str,
-    tail: &str,
-) -> Result<String, ()> {
+fn build_component(prefix: &str, subject: &str, suffix: &str, tail: &str) -> Result<String, ()> {
     validate_name_part(subject)?;
     let stem = format!("{prefix}{subject}{suffix}");
     validate_name_part(&stem)?;
@@ -1952,20 +1897,14 @@ fn is_reserved_component(full: &str) -> bool {
         return true;
     }
     let bytes = head.as_bytes();
-    if bytes.len() == 4
-        && (head.starts_with("COM") || head.starts_with("LPT"))
-    {
+    if bytes.len() == 4 && (head.starts_with("COM") || head.starts_with("LPT")) {
         let digit = bytes[3];
         return digit >= b'1' && digit <= b'9';
     }
     false
 }
 
-fn make_output(
-    parent: &str,
-    component: &str,
-    kind: OutputKind,
-) -> Result<PlannedOutput, ()> {
+fn make_output(parent: &str, component: &str, kind: OutputKind) -> Result<PlannedOutput, ()> {
     let path = Path::new(parent).join(component);
     let path_text = path.to_str().ok_or(())?.to_owned();
     if path_text.encode_utf16().count() > MAX_PATH_UTF16 {
@@ -2032,9 +1971,7 @@ fn validate_output_against_sources(
 fn occupancy_issue(output: &PlannedOutput) -> Option<PlanIssue> {
     match fs::symlink_metadata(&output.path) {
         Ok(metadata) => {
-            if output.kind == OutputKind::File
-                && !is_reparse_point(&metadata)
-                && metadata.is_dir()
+            if output.kind == OutputKind::File && !is_reparse_point(&metadata) && metadata.is_dir()
             {
                 Some(PlanIssue::new(ReasonCode::Output))
             } else {
@@ -2178,8 +2115,7 @@ fn walk_checked(path_text: &str) -> Result<(PathBuf, Metadata), RejectReason> {
     let (final_path, final_metadata) = match last_metadata {
         Some(metadata) => (current, metadata),
         None => {
-            let metadata =
-                fs::symlink_metadata(&current).map_err(|_| RejectReason::Unreadable)?;
+            let metadata = fs::symlink_metadata(&current).map_err(|_| RejectReason::Unreadable)?;
             if is_reparse_point(&metadata) {
                 return Err(RejectReason::Link);
             }
@@ -2236,9 +2172,8 @@ fn normalize_compare(input: &str) -> String {
 }
 
 fn display_name(path_text: &str) -> String {
-    let trimmed = path_text.trim_end_matches(|character: char| {
-        character == '\\' || character == '/'
-    });
+    let trimmed =
+        path_text.trim_end_matches(|character: char| character == '\\' || character == '/');
     if trimmed.is_empty() {
         return path_text.to_owned();
     }
@@ -2299,12 +2234,7 @@ fn canonical_input_extension(section: Section, lower: &str) -> Option<&'static s
 }
 
 fn section_for_extension(lower: &str) -> Option<Section> {
-    for section in [
-        Section::Image,
-        Section::Audio,
-        Section::Video,
-        Section::Pdf,
-    ] {
+    for section in [Section::Image, Section::Audio, Section::Video, Section::Pdf] {
         if canonical_input_extension(section, lower).is_some() {
             return Some(section);
         }

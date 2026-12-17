@@ -19,12 +19,12 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 use plan::{
-    capability_table, CapabilityTable, InspectResult, PdfOperation, PlanIssue, PlanRequest,
-    PlanResponse, Planner, ReasonCode, Section,
+    CapabilityTable, InspectResult, PdfOperation, PlanIssue, PlanRequest, PlanResponse, Planner,
+    ReasonCode, Section, capability_table,
 };
 use settings::{
-    language_packs, localized_message, Language, LanguagePacks, SaveResult, Settings,
-    SettingsErrorCode, SettingsStore, SettingsView,
+    Language, LanguagePacks, SaveResult, Settings, SettingsErrorCode, SettingsStore, SettingsView,
+    language_packs, localized_message,
 };
 
 struct AppService {
@@ -101,15 +101,17 @@ async fn pick_files(
 }
 
 #[tauri::command]
-async fn pick_directory(
-    state: State<'_, Arc<AppService>>,
-) -> Result<Option<String>, PlanIssue> {
+async fn pick_directory(state: State<'_, Arc<AppService>>) -> Result<Option<String>, PlanIssue> {
     let service = state.inner().clone();
     reject_if_busy(service.as_ref())?;
     let language = service.settings.view().settings.language;
     let title = message_or(
         language,
-        &["dialog.pickDirectory", "dialog.selectFolder", "export.directory"],
+        &[
+            "dialog.pickDirectory",
+            "dialog.selectFolder",
+            "export.directory",
+        ],
         "settings.title",
     );
 
@@ -183,11 +185,7 @@ fn snapshot(
 }
 
 #[tauri::command]
-fn cancel(
-    state: State<'_, Arc<AppService>>,
-    batch_id: u64,
-    id: u64,
-) -> Result<(), PlanIssue> {
+fn cancel(state: State<'_, Arc<AppService>>, batch_id: u64, id: u64) -> Result<(), PlanIssue> {
     state.queue.cancel(batch_id, id).into_command()
 }
 
@@ -260,10 +258,7 @@ async fn save_settings(
 }
 
 #[tauri::command]
-fn finish_then_exit(
-    state: State<'_, Arc<AppService>>,
-    app: AppHandle,
-) -> Result<(), PlanIssue> {
+fn finish_then_exit(state: State<'_, Arc<AppService>>, app: AppHandle) -> Result<(), PlanIssue> {
     let service = state.inner().clone();
     {
         let _guard = lock_gate(service.as_ref());
@@ -341,9 +336,7 @@ fn main() {
                 tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Leave) => {
                     let _ = window.emit("files-dragging", false);
                 }
-                tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop {
-                    paths, ..
-                }) => {
+                tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
                     let _ = window.emit("files-dragging", false);
                     let payload = DroppedPaths {
                         paths: paths
@@ -387,10 +380,7 @@ fn main() {
 
     app.run(|app_handle, event| match event {
         RunEvent::ExitRequested { api, .. } => {
-            let service = app_handle
-                .state::<Arc<AppService>>()
-                .inner()
-                .clone();
+            let service = app_handle.state::<Arc<AppService>>().inner().clone();
             if service.queue.is_running() {
                 api.prevent_exit();
                 if !service.finishing.load(Ordering::SeqCst) {
@@ -406,10 +396,7 @@ fn main() {
             }
         }
         RunEvent::Exit => {
-            let service = app_handle
-                .state::<Arc<AppService>>()
-                .inner()
-                .clone();
+            let service = app_handle.state::<Arc<AppService>>().inner().clone();
             if !service.queue.is_running() {
                 let _ = cleanup_engine(service.as_ref());
             }
@@ -527,9 +514,7 @@ fn native_issue(error: native::NativeError, fallback: ReasonCode) -> PlanIssue {
         | NativeError::DriveUnavailable
         | NativeError::NotRealDirectory => PlanIssue::new(fallback),
         NativeError::ShellExecute(_) | NativeError::Io(_) => PlanIssue::new(ReasonCode::Io),
-        NativeError::MessageBox | NativeError::Unsupported => {
-            PlanIssue::new(ReasonCode::Internal)
-        }
+        NativeError::MessageBox | NativeError::Unsupported => PlanIssue::new(ReasonCode::Internal),
     }
 }
 
@@ -573,8 +558,7 @@ fn successful_directories(
             }
             used.insert(id);
         }
-        let output = item_output(item)
-            .ok_or_else(|| PlanIssue::new(ReasonCode::Internal))?;
+        let output = item_output(item).ok_or_else(|| PlanIssue::new(ReasonCode::Internal))?;
         directories.push(output_directory(&output));
     }
 
@@ -665,9 +649,7 @@ fn output_directory(output: &str) -> String {
         return output.to_owned();
     }
     match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => {
-            parent.to_string_lossy().into_owned()
-        }
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_string_lossy().into_owned(),
         _ => output.to_owned(),
     }
 }
@@ -704,8 +686,7 @@ fn checked_directory(raw: &str) -> Result<String, String> {
             }
             Component::Normal(_) => {
                 current.push(component.as_os_str());
-                let metadata =
-                    fs::symlink_metadata(&current).map_err(|_| raw.to_owned())?;
+                let metadata = fs::symlink_metadata(&current).map_err(|_| raw.to_owned())?;
                 if !metadata.is_dir() || metadata_is_reparse(&metadata) {
                     return Err(raw.to_owned());
                 }
@@ -715,8 +696,7 @@ fn checked_directory(raw: &str) -> Result<String, String> {
     }
     let canonical = fs::canonicalize(&current).map_err(|_| raw.to_owned())?;
     let cleaned = clean_canonical(&canonical).ok_or_else(|| raw.to_owned())?;
-    native::validate_local_directory(Path::new(&cleaned))
-        .map_err(|_| raw.to_owned())?;
+    native::validate_local_directory(Path::new(&cleaned)).map_err(|_| raw.to_owned())?;
     Ok(cleaned)
 }
 
@@ -829,11 +809,7 @@ impl CleanupOutcome for () {
 
 impl CleanupOutcome for bool {
     fn into_cleanup(self) -> Result<(), String> {
-        if self {
-            Ok(())
-        } else {
-            Err(String::new())
-        }
+        if self { Ok(()) } else { Err(String::new()) }
     }
 }
 

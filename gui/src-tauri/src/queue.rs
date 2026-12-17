@@ -10,8 +10,7 @@ use std::thread::{self, JoinHandle};
 use serde::Serialize;
 
 use format_forge::engine::{
-    AudioTranscodeSpec, FfmpegInvocation, TranscodeSpec, VideoTranscodeSpec,
-    build_invocation,
+    AudioTranscodeSpec, FfmpegInvocation, TranscodeSpec, VideoTranscodeSpec, build_invocation,
 };
 use format_forge::error::ReasonCode as CoreReasonCode;
 use format_forge::image_ops::ImageConversionOptions;
@@ -21,12 +20,12 @@ use format_forge::tasks::image::convert_image_item;
 use format_forge::tasks::split::run_split;
 
 use crate::media::{
-    CancelReply, ControlPhase, ItemControl, MediaEngine, ProgressHandle,
-    TranscodeOutcome, run_transcode,
+    CancelReply, ControlPhase, ItemControl, MediaEngine, ProgressHandle, TranscodeOutcome,
+    run_transcode,
 };
 use crate::plan::{
-    ApiError, FrozenBatch, FrozenOutput, FrozenSource, FrozenTask, FrozenTaskKind,
-    LimitKey, MeasureUnit, OutputKind, PdfOperation, PlanIssue, PreparedOptions,
+    ApiError, FrozenBatch, FrozenOutput, FrozenSource, FrozenTask, FrozenTaskKind, LimitKey,
+    MeasureUnit, OutputKind, PdfOperation, PlanIssue, PreparedOptions,
     ReasonCode as PlanReasonCode, Section,
 };
 
@@ -162,9 +161,7 @@ fn core_to_plan(code: CoreReasonCode) -> PlanReasonCode {
 
 fn state_for_reason(reason: ItemReason) -> ItemState {
     match reason {
-        ItemReason::Special | ItemReason::Unsupported | ItemReason::Exists => {
-            ItemState::Skipped
-        }
+        ItemReason::Special | ItemReason::Unsupported | ItemReason::Exists => ItemState::Skipped,
         _ => ItemState::Failed,
     }
 }
@@ -196,7 +193,11 @@ impl ItemDetail {
             bound: issue.bound,
             path: None,
         };
-        if detail.is_empty() { None } else { Some(detail) }
+        if detail.is_empty() {
+            None
+        } else {
+            Some(detail)
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -488,25 +489,21 @@ impl QueueManager {
         for (index, task) in tasks.into_iter().enumerate() {
             let pending = task.issue.is_none();
             let output = task.output.as_ref().map(|value| value.path.clone());
-            let default_limit =
-                default_limit_key(section, operation, task.kind);
+            let default_limit = default_limit_key(section, operation, task.kind);
 
-            let (state, reason, detail) =
-                if let Some(issue) = task.issue.as_ref() {
-                    let failure =
-                        ItemFailure::from_plan_issue(issue, default_limit);
-                    (
-                        state_for_reason(failure.reason),
-                        Some(failure.reason),
-                        failure.detail,
-                    )
-                } else {
-                    fifo.push_back(index);
-                    (ItemState::Pending, None, None)
-                };
+            let (state, reason, detail) = if let Some(issue) = task.issue.as_ref() {
+                let failure = ItemFailure::from_plan_issue(issue, default_limit);
+                (
+                    state_for_reason(failure.reason),
+                    Some(failure.reason),
+                    failure.detail,
+                )
+            } else {
+                fifo.push_back(index);
+                (ItemState::Pending, None, None)
+            };
 
-            let is_media =
-                pending && matches!(section, Section::Audio | Section::Video);
+            let is_media = pending && matches!(section, Section::Audio | Section::Video);
             items.push(ItemSlot {
                 task,
                 state,
@@ -590,10 +587,7 @@ impl QueueManager {
         }
 
         let snapshot = self.snapshot(Some(batch_id), None)?;
-        Ok(StartResponse {
-            batch_id,
-            snapshot,
-        })
+        Ok(StartResponse { batch_id, snapshot })
     }
 
     pub fn snapshot(
@@ -617,25 +611,14 @@ impl QueueManager {
         }
 
         let revision = data.revision;
-        let same_batch =
-            expected_batch.is_none() || expected_batch == Some(batch.id);
-        let full = since_revision.is_none()
-            || !same_batch
-            || since_revision != Some(revision);
+        let same_batch = expected_batch.is_none() || expected_batch == Some(batch.id);
+        let full = since_revision.is_none() || !same_batch || since_revision != Some(revision);
 
         let (items, counts, finished) = if full {
-            let item_snapshots = data
-                .items
-                .iter()
-                .map(item_snapshot)
-                .collect::<Vec<_>>();
+            let item_snapshots = data.items.iter().map(item_snapshot).collect::<Vec<_>>();
             let counts = count_items(&data);
             let finished = counts.unfinished == 0;
-            (
-                Some(item_snapshots),
-                Some(counts),
-                Some(finished),
-            )
+            (Some(item_snapshots), Some(counts), Some(finished))
         } else {
             (None, None, None)
         };
@@ -649,10 +632,7 @@ impl QueueManager {
         })
     }
 
-    pub fn snapshot_current(
-        &self,
-        since_revision: Option<u64>,
-    ) -> Result<QueueSnapshot, ApiError> {
+    pub fn snapshot_current(&self, since_revision: Option<u64>) -> Result<QueueSnapshot, ApiError> {
         self.snapshot(None, since_revision)
     }
 
@@ -666,28 +646,18 @@ impl QueueManager {
 
         let mut data = lock(&batch.data);
         let (outcome, changed, wake) = {
-            let Some(slot) =
-                data.items.iter_mut().find(|slot| slot.task.id == id)
-            else {
+            let Some(slot) = data.items.iter_mut().find(|slot| slot.task.id == id) else {
                 return CancelOutcome::ItemNotFound;
             };
 
             let state = slot.state;
             match state {
-                ItemState::Cancelled => {
-                    (CancelOutcome::AlreadyCancelled, false, false)
-                }
-                ItemState::Succeeded
-                | ItemState::Skipped
-                | ItemState::Failed => {
+                ItemState::Cancelled => (CancelOutcome::AlreadyCancelled, false, false),
+                ItemState::Succeeded | ItemState::Skipped | ItemState::Failed => {
                     (CancelOutcome::Finished, false, false)
                 }
-                ItemState::Saving => {
-                    (CancelOutcome::EnteredSave, false, false)
-                }
-                ItemState::Cancelling => {
-                    (CancelOutcome::AlreadyCancelling, false, false)
-                }
+                ItemState::Saving => (CancelOutcome::EnteredSave, false, false),
+                ItemState::Cancelling => (CancelOutcome::AlreadyCancelling, false, false),
                 ItemState::Pending => {
                     let Some(control) = slot.control.clone() else {
                         return CancelOutcome::NotCancellable;
@@ -704,20 +674,14 @@ impl QueueManager {
                                 slot.state = ItemState::Cancelling;
                                 (CancelOutcome::AlreadyCancelling, true, true)
                             } else {
-                                (
-                                    CancelOutcome::AlreadyCancelling,
-                                    false,
-                                    false,
-                                )
+                                (CancelOutcome::AlreadyCancelling, false, false)
                             }
                         }
                         CancelReply::EnteredSave => {
                             slot.state = ItemState::Saving;
                             (CancelOutcome::EnteredSave, true, false)
                         }
-                        CancelReply::Finished => {
-                            (CancelOutcome::Finished, false, false)
-                        }
+                        CancelReply::Finished => (CancelOutcome::Finished, false, false),
                     }
                 }
                 ItemState::Preparing | ItemState::Processing => {
@@ -734,20 +698,14 @@ impl QueueManager {
                                 slot.state = ItemState::Cancelling;
                                 (CancelOutcome::AlreadyCancelling, true, false)
                             } else {
-                                (
-                                    CancelOutcome::AlreadyCancelling,
-                                    false,
-                                    false,
-                                )
+                                (CancelOutcome::AlreadyCancelling, false, false)
                             }
                         }
                         CancelReply::EnteredSave => {
                             slot.state = ItemState::Saving;
                             (CancelOutcome::EnteredSave, true, false)
                         }
-                        CancelReply::Finished => {
-                            (CancelOutcome::Finished, false, false)
-                        }
+                        CancelReply::Finished => (CancelOutcome::Finished, false, false),
                     }
                 }
             }
@@ -815,9 +773,7 @@ impl QueueManager {
     }
 
     pub fn current_batch_id(&self) -> Option<u64> {
-        lock(&self.inner.current)
-            .as_ref()
-            .map(|batch| batch.id)
+        lock(&self.inner.current).as_ref().map(|batch| batch.id)
     }
 
     pub fn result_directories(
@@ -846,9 +802,7 @@ impl QueueManager {
 
             let mut directories = Vec::with_capacity(targets.len());
             for id in targets {
-                let Some(slot) =
-                    data.items.iter().find(|slot| slot.task.id == id)
-                else {
+                let Some(slot) = data.items.iter().find(|slot| slot.task.id == id) else {
                     return Err(api_field("ids"));
                 };
                 if slot.state != ItemState::Succeeded {
@@ -879,9 +833,7 @@ impl QueueManager {
             }
             seen.push(key);
             let available = match fs::symlink_metadata(Path::new(&directory)) {
-                Ok(metadata) => {
-                    metadata.is_dir() && !is_reparse_point(&metadata)
-                }
+                Ok(metadata) => metadata.is_dir() && !is_reparse_point(&metadata),
                 Err(_) => false,
             };
             results.push(ResultDirectory {
@@ -922,17 +874,11 @@ fn sync_slot(slot: &mut ItemSlot) -> bool {
     if let Some(control) = slot.control.as_ref() {
         let phase = control.phase();
         let next = match (slot.state, phase) {
-            (ItemState::Preparing, ControlPhase::Running) => {
-                Some(ItemState::Processing)
-            }
+            (ItemState::Preparing, ControlPhase::Running) => Some(ItemState::Processing),
             (ItemState::Preparing, ControlPhase::Cancelling)
-            | (ItemState::Processing, ControlPhase::Cancelling) => {
-                Some(ItemState::Cancelling)
-            }
+            | (ItemState::Processing, ControlPhase::Cancelling) => Some(ItemState::Cancelling),
             (ItemState::Preparing, ControlPhase::Saving)
-            | (ItemState::Processing, ControlPhase::Saving) => {
-                Some(ItemState::Saving)
-            }
+            | (ItemState::Processing, ControlPhase::Saving) => Some(ItemState::Saving),
             _ => None,
         };
         if let Some(next) = next {
@@ -1027,8 +973,7 @@ fn next_job(inner: &Arc<QueueInner>, batch: &Arc<Batch>) -> Job {
         }
 
         if let Some(index) = chosen {
-            let is_media =
-                matches!(batch.section, Section::Audio | Section::Video);
+            let is_media = matches!(batch.section, Section::Audio | Section::Video);
             let task;
             let control;
             let progress;
@@ -1054,9 +999,7 @@ fn next_job(inner: &Arc<QueueInner>, batch: &Arc<Batch>) -> Job {
             };
         }
 
-        if data.running == 0
-            && data.items.iter().all(|slot| slot.state.is_terminal())
-        {
+        if data.running == 0 && data.items.iter().all(|slot| slot.state.is_terminal()) {
             data.done = true;
             batch.cv.notify_all();
             drop(data);
@@ -1100,20 +1043,12 @@ fn worker_main(inner: Arc<QueueInner>, batch: Arc<Batch>) {
         };
 
         let caught = catch_unwind(AssertUnwindSafe(|| {
-            execute_job(
-                &inner,
-                &batch,
-                &task,
-                control.as_deref(),
-                progress.as_ref(),
-            )
+            execute_job(&inner, &batch, &task, control.as_deref(), progress.as_ref())
         }));
 
         let result = match caught {
             Ok(result) => result,
-            Err(_) => ExecutionResult::Failure(ItemFailure::from_plan(
-                PlanReasonCode::Internal,
-            )),
+            Err(_) => ExecutionResult::Failure(ItemFailure::from_plan(PlanReasonCode::Internal)),
         };
 
         let finished = {
@@ -1121,17 +1056,14 @@ fn worker_main(inner: Arc<QueueInner>, batch: Arc<Batch>) {
             {
                 let slot = &mut data.items[index];
                 apply_result(slot, &batch, result);
-                if slot.state == ItemState::Succeeded
-                    && is_media
-                    && slot.progress.is_some()
-                {
+                if slot.state == ItemState::Succeeded && is_media && slot.progress.is_some() {
                     slot.cached_percent = Some(100);
                 }
             }
             bump_revision(&mut data);
             data.running = data.running.saturating_sub(1);
-            let finished = data.running == 0
-                && data.items.iter().all(|slot| slot.state.is_terminal());
+            let finished =
+                data.running == 0 && data.items.iter().all(|slot| slot.state.is_terminal());
             if finished {
                 data.done = true;
             }
@@ -1151,11 +1083,7 @@ enum ExecutionResult {
     Failure(ItemFailure),
 }
 
-fn apply_result(
-    slot: &mut ItemSlot,
-    batch: &Batch,
-    result: ExecutionResult,
-) {
+fn apply_result(slot: &mut ItemSlot, batch: &Batch, result: ExecutionResult) {
     match result {
         ExecutionResult::Success => {
             slot.state = ItemState::Succeeded;
@@ -1168,11 +1096,7 @@ fn apply_result(
             slot.detail = None;
         }
         ExecutionResult::Failure(mut failure) => {
-            let key = default_limit_key(
-                batch.section,
-                batch.operation,
-                slot.task.kind,
-            );
+            let key = default_limit_key(batch.section, batch.operation, slot.task.kind);
             failure.ensure_limit(key);
             slot.state = state_for_reason(failure.reason);
             slot.reason = Some(failure.reason);
@@ -1189,10 +1113,7 @@ fn default_limit_key(
     match section {
         Section::Image => LimitKey::Image,
         Section::Pdf if kind == FrozenTaskKind::Merge => LimitKey::PdfMerge,
-        Section::Pdf
-            if kind == FrozenTaskKind::Split
-                || operation == Some(PdfOperation::Split) =>
-        {
+        Section::Pdf if kind == FrozenTaskKind::Split || operation == Some(PdfOperation::Split) => {
             LimitKey::PdfSplit
         }
         Section::Pdf => LimitKey::PdfOther,
@@ -1220,9 +1141,7 @@ fn execute_job(
             Ok(()) => ExecutionResult::Success,
             Err(failure) => ExecutionResult::Failure(failure),
         },
-        Section::Audio | Section::Video => {
-            run_media(inner, batch, task, control, progress)
-        }
+        Section::Audio | Section::Video => run_media(inner, batch, task, control, progress),
     }
 }
 
@@ -1231,18 +1150,15 @@ fn precheck(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
 
     for source in &task.sources {
         let path = Path::new(&source.path);
-        let metadata = fs::symlink_metadata(path).map_err(|_| {
-            ItemFailure::from_plan(PlanReasonCode::Input)
-        })?;
+        let metadata = fs::symlink_metadata(path)
+            .map_err(|_| ItemFailure::from_plan(PlanReasonCode::Input))?;
         if is_reparse_point(&metadata) || !metadata.file_type().is_file() {
             return Err(ItemFailure::from_plan(PlanReasonCode::Special));
         }
-        let file = File::open(path).map_err(|_| {
-            ItemFailure::from_plan(PlanReasonCode::Input)
-        })?;
-        let handle_metadata = file.metadata().map_err(|_| {
-            ItemFailure::from_plan(PlanReasonCode::Input)
-        })?;
+        let file = File::open(path).map_err(|_| ItemFailure::from_plan(PlanReasonCode::Input))?;
+        let handle_metadata = file
+            .metadata()
+            .map_err(|_| ItemFailure::from_plan(PlanReasonCode::Input))?;
         if !handle_metadata.is_file() {
             return Err(ItemFailure::from_plan(PlanReasonCode::Special));
         }
@@ -1255,9 +1171,8 @@ fn precheck(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
         .ok_or_else(|| ItemFailure::field(PlanReasonCode::Internal, "output"))?;
 
     let parent = Path::new(&output.directory);
-    let parent_metadata = fs::symlink_metadata(parent).map_err(|_| {
-        ItemFailure::from_plan(PlanReasonCode::Output)
-    })?;
+    let parent_metadata =
+        fs::symlink_metadata(parent).map_err(|_| ItemFailure::from_plan(PlanReasonCode::Output))?;
     if !parent_metadata.is_dir() || is_reparse_point(&parent_metadata) {
         return Err(ItemFailure::from_plan(PlanReasonCode::Output));
     }
@@ -1269,9 +1184,7 @@ fn precheck(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
     let output_path = Path::new(&output.path);
     match fs::symlink_metadata(output_path) {
         Ok(metadata) => {
-            if output.kind == OutputKind::File
-                && !is_reparse_point(&metadata)
-                && metadata.is_dir()
+            if output.kind == OutputKind::File && !is_reparse_point(&metadata) && metadata.is_dir()
             {
                 return Err(ItemFailure::from_plan(PlanReasonCode::Output));
             }
@@ -1287,11 +1200,7 @@ fn precheck(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
     Ok(())
 }
 
-fn check_limits(
-    batch: &Batch,
-    task: &FrozenTask,
-    lengths: &[u64],
-) -> Result<(), ItemFailure> {
+fn check_limits(batch: &Batch, task: &FrozenTask, lengths: &[u64]) -> Result<(), ItemFailure> {
     match batch.section {
         Section::Image => {
             let length = lengths.first().copied().unwrap_or(0);
@@ -1309,10 +1218,7 @@ fn check_limits(
         Section::Pdf => match task.kind {
             FrozenTaskKind::Merge => {
                 if task.sources.len() < MERGE_MIN_FILES {
-                    return Err(ItemFailure::field(
-                        PlanReasonCode::Args,
-                        "sourceIds",
-                    ));
+                    return Err(ItemFailure::field(PlanReasonCode::Args, "sourceIds"));
                 }
                 if task.sources.len() > MERGE_MAX_FILES {
                     return Err(limit_failure(
@@ -1428,10 +1334,7 @@ fn output_conflicts_source(batch: &Batch, output: &str) -> bool {
     false
 }
 
-fn run_image(
-    batch: &Batch,
-    task: &FrozenTask,
-) -> Result<(), ItemFailure> {
+fn run_image(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
     let output = require_output(task)?;
     let source = task
         .sources
@@ -1441,10 +1344,7 @@ fn run_image(
     let (resize, quality) = match &batch.options {
         PreparedOptions::Image { resize, quality } => (*resize, *quality),
         _ => {
-            return Err(ItemFailure::field(
-                PlanReasonCode::Internal,
-                "options",
-            ));
+            return Err(ItemFailure::field(PlanReasonCode::Internal, "options"));
         }
     };
 
@@ -1455,13 +1355,9 @@ fn run_image(
     let dimensions = resize.map(|value| (value.width, value.height));
     let options = ImageConversionOptions::new(format, dimensions, quality);
 
-    convert_image_item(
-        Path::new(&source.path),
-        Path::new(&output.path),
-        &options,
-    )
-    .into_core_unit()
-    .map_err(ItemFailure::from_core)
+    convert_image_item(Path::new(&source.path), Path::new(&output.path), &options)
+        .into_core_unit()
+        .map_err(ItemFailure::from_core)
 }
 
 fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
@@ -1473,22 +1369,24 @@ fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
             for source in &task.sources {
                 inputs.push(PathBuf::from(&source.path));
             }
-            let bytes = pdf::merge(&inputs)
-                .map_err(|error| ItemFailure::from_core(error.reason_code()))?;
+            let bytes =
+                pdf::merge(&inputs).map_err(|error| ItemFailure::from_core(error.reason_code()))?;
             write_pdf_output(output, &bytes)
         }
         FrozenTaskKind::Split => {
-            let source = task.sources.first().ok_or_else(|| {
-                ItemFailure::field(PlanReasonCode::Internal, "source")
-            })?;
+            let source = task
+                .sources
+                .first()
+                .ok_or_else(|| ItemFailure::field(PlanReasonCode::Internal, "source"))?;
             run_split(Path::new(&source.path), Path::new(&output.path))
                 .into_core_unit()
                 .map_err(ItemFailure::from_core)
         }
         FrozenTaskKind::Single => {
-            let source = task.sources.first().ok_or_else(|| {
-                ItemFailure::field(PlanReasonCode::Internal, "source")
-            })?;
+            let source = task
+                .sources
+                .first()
+                .ok_or_else(|| ItemFailure::field(PlanReasonCode::Internal, "source"))?;
             let source_path = Path::new(&source.path);
             let (operation, angle, pages) = match &batch.options {
                 PreparedOptions::Pdf {
@@ -1497,10 +1395,7 @@ fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
                     pages,
                 } => (*operation, *angle, pages.as_ref()),
                 _ => {
-                    return Err(ItemFailure::field(
-                        PlanReasonCode::Internal,
-                        "options",
-                    ));
+                    return Err(ItemFailure::field(PlanReasonCode::Internal, "options"));
                 }
             };
 
@@ -1508,56 +1403,29 @@ fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
                 PdfOperation::Rotate => {
                     let degrees = angle.unwrap_or(90);
                     let rotation = RotationAngle::try_from(degrees)
-                        .map_err(|_| {
-                            ItemFailure::field(
-                                PlanReasonCode::Args,
-                                "angle",
-                            )
-                        })?;
+                        .map_err(|_| ItemFailure::field(PlanReasonCode::Args, "angle"))?;
                     let selected = match pages {
                         Some(selection) => Some(
-                            PageList::parse(&selection.raw).map_err(|_| {
-                                ItemFailure::field(
-                                    PlanReasonCode::Args,
-                                    "pages",
-                                )
-                            })?,
+                            PageList::parse(&selection.raw)
+                                .map_err(|_| ItemFailure::field(PlanReasonCode::Args, "pages"))?,
                         ),
                         None => None,
                     };
                     pdf::rotate(source_path, rotation, selected.as_ref())
-                        .map_err(|error| {
-                            ItemFailure::from_core(error.reason_code())
-                        })?
+                        .map_err(|error| ItemFailure::from_core(error.reason_code()))?
                 }
                 PdfOperation::Extract => {
-                    let selection = pages.ok_or_else(|| {
-                        ItemFailure::field(
-                            PlanReasonCode::Args,
-                            "pages",
-                        )
-                    })?;
+                    let selection =
+                        pages.ok_or_else(|| ItemFailure::field(PlanReasonCode::Args, "pages"))?;
                     let parsed = PageList::parse(&selection.raw)
-                        .map_err(|_| {
-                            ItemFailure::field(
-                                PlanReasonCode::Args,
-                                "pages",
-                            )
-                        })?;
+                        .map_err(|_| ItemFailure::field(PlanReasonCode::Args, "pages"))?;
                     pdf::extract(source_path, &parsed)
-                        .map_err(|error| {
-                            ItemFailure::from_core(error.reason_code())
-                        })?
+                        .map_err(|error| ItemFailure::from_core(error.reason_code()))?
                 }
                 PdfOperation::Compress => pdf::compress(source_path)
-                    .map_err(|error| {
-                        ItemFailure::from_core(error.reason_code())
-                    })?,
+                    .map_err(|error| ItemFailure::from_core(error.reason_code()))?,
                 PdfOperation::Merge | PdfOperation::Split => {
-                    return Err(ItemFailure::field(
-                        PlanReasonCode::Internal,
-                        "operation",
-                    ));
+                    return Err(ItemFailure::field(PlanReasonCode::Internal, "operation"));
                 }
             };
 
@@ -1566,38 +1434,30 @@ fn run_pdf(batch: &Batch, task: &FrozenTask) -> Result<(), ItemFailure> {
     }
 }
 
-fn write_pdf_output(
-    output: &FrozenOutput,
-    bytes: &[u8],
-) -> Result<(), ItemFailure> {
+fn write_pdf_output(output: &FrozenOutput, bytes: &[u8]) -> Result<(), ItemFailure> {
     let final_path = Path::new(&output.path);
-    let parent = final_path.parent().ok_or_else(|| {
-        ItemFailure::field(PlanReasonCode::Internal, "output")
-    })?;
+    let parent = final_path
+        .parent()
+        .ok_or_else(|| ItemFailure::field(PlanReasonCode::Internal, "output"))?;
 
     let mut temporary = tempfile::Builder::new()
         .prefix(".format-forge-")
         .tempfile_in(parent)
-        .map_err(|error| {
-            ItemFailure::from_core(io_reason(error.kind()))
-        })?;
+        .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
     temporary
         .write_all(bytes)
-        .map_err(|error| {
-            ItemFailure::from_core(io_reason(error.kind()))
-        })?;
-    temporary.flush().map_err(|error| {
-        ItemFailure::from_core(io_reason(error.kind()))
-    })?;
-    temporary.as_file().sync_all().map_err(|error| {
-        ItemFailure::from_core(io_reason(error.kind()))
-    })?;
+        .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
+    temporary
+        .flush()
+        .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
 
     let persisted = temporary
         .persist_noclobber(final_path)
-        .map_err(|error| {
-            ItemFailure::from_core(io_reason(error.error.kind()))
-        })?;
+        .map_err(|error| ItemFailure::from_core(io_reason(error.error.kind())))?;
     drop(persisted);
     Ok(())
 }
@@ -1616,28 +1476,16 @@ fn run_media(
     progress: Option<&ProgressHandle>,
 ) -> ExecutionResult {
     let Some(control) = control else {
-        return ExecutionResult::Failure(ItemFailure::field(
-            PlanReasonCode::Internal,
-            "control",
-        ));
+        return ExecutionResult::Failure(ItemFailure::field(PlanReasonCode::Internal, "control"));
     };
     let Some(progress) = progress else {
-        return ExecutionResult::Failure(ItemFailure::field(
-            PlanReasonCode::Internal,
-            "progress",
-        ));
+        return ExecutionResult::Failure(ItemFailure::field(PlanReasonCode::Internal, "progress"));
     };
     let Some(source) = task.sources.first() else {
-        return ExecutionResult::Failure(ItemFailure::field(
-            PlanReasonCode::Internal,
-            "source",
-        ));
+        return ExecutionResult::Failure(ItemFailure::field(PlanReasonCode::Internal, "source"));
     };
     let Some(output) = task.output.as_ref() else {
-        return ExecutionResult::Failure(ItemFailure::field(
-            PlanReasonCode::Internal,
-            "output",
-        ));
+        return ExecutionResult::Failure(ItemFailure::field(PlanReasonCode::Internal, "output"));
     };
 
     let source_path = Path::new(&source.path);
@@ -1654,29 +1502,18 @@ fn run_media(
         |executable, temporary| {
             let spec = match options {
                 PreparedOptions::Audio { bitrate } => {
-                    let format: _ = target
-                        .parse()
-                        .map_err(|_| CoreReasonCode::Internal)?;
-                    let audio =
-                        AudioTranscodeSpec::new(format, *bitrate);
+                    let format: _ = target.parse().map_err(|_| CoreReasonCode::Internal)?;
+                    let audio = AudioTranscodeSpec::new(format, *bitrate);
                     TranscodeSpec::Audio(audio)
                 }
                 PreparedOptions::Video { mute } => {
-                    let format: _ = target
-                        .parse()
-                        .map_err(|_| CoreReasonCode::Internal)?;
+                    let format: _ = target.parse().map_err(|_| CoreReasonCode::Internal)?;
                     let video = VideoTranscodeSpec::new(format, *mute);
                     TranscodeSpec::Video(video)
                 }
                 _ => return Err(CoreReasonCode::Internal),
             };
-            build_invocation(
-                executable,
-                &spec,
-                source_path,
-                temporary,
-            )
-            .into_invocation_result()
+            build_invocation(executable, &spec, source_path, temporary).into_invocation_result()
         },
     );
 

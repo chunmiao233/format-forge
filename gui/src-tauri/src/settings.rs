@@ -330,11 +330,7 @@ impl SettingsStore {
         let defaults = Settings::default();
         if write_settings_atomic(&self.path, &defaults).is_err() {
             inner.unsaved = true;
-            return recovery_failure(
-                &inner,
-                backup_name,
-                SettingsErrorCode::SaveFailed,
-            );
+            return recovery_failure(&inner, backup_name, SettingsErrorCode::SaveFailed);
         }
         inner.current = defaults;
         inner.needs_recovery = false;
@@ -418,11 +414,7 @@ fn parse_document(bytes: &[u8]) -> Result<(Settings, bool), ()> {
     let text = std::str::from_utf8(bytes).map_err(|_| ())?;
     let value: Value = serde_json::from_str(text).map_err(|_| ())?;
     let object = value.as_object().ok_or(())?;
-    if object
-        .get("schema")
-        .and_then(Value::as_u64)
-        != Some(u64::from(SETTINGS_SCHEMA))
-    {
+    if object.get("schema").and_then(Value::as_u64) != Some(u64::from(SETTINGS_SCHEMA)) {
         return Err(());
     }
 
@@ -485,7 +477,10 @@ fn parse_target(
     current: &mut String,
     fallback: &mut bool,
 ) {
-    match targets.and_then(|targets| targets.get(key)).and_then(Value::as_str) {
+    match targets
+        .and_then(|targets| targets.get(key))
+        .and_then(Value::as_str)
+    {
         Some(value) if allowed.contains(&value) => *current = value.to_owned(),
         _ => {
             *current = replacement.to_owned();
@@ -562,9 +557,7 @@ fn valid_local_absolute_path(path: &str) -> bool {
         if index < 2 {
             continue;
         }
-        if (ch as u32) < 0x20
-            || matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*')
-        {
+        if (ch as u32) < 0x20 || matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
             return false;
         }
     }
@@ -583,8 +576,7 @@ fn ordinary_directory(metadata: &Metadata) -> bool {
     const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     let attributes = metadata.file_attributes();
-    (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0
-        && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+    (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0
 }
 
 #[cfg(not(windows))]
@@ -692,11 +684,12 @@ const DIAGNOSTIC_CODES: &str = concat!(
     "PAGE_RANGE PDF_WRITE INTERNAL"
 );
 
-static LANGUAGE_PACK_CACHE: OnceLock<Result<LanguagePacks, LanguagePackError>> =
-    OnceLock::new();
+static LANGUAGE_PACK_CACHE: OnceLock<Result<LanguagePacks, LanguagePackError>> = OnceLock::new();
 
 pub fn language_packs() -> Result<&'static LanguagePacks, &'static LanguagePackError> {
-    LANGUAGE_PACK_CACHE.get_or_init(build_language_packs).as_ref()
+    LANGUAGE_PACK_CACHE
+        .get_or_init(build_language_packs)
+        .as_ref()
 }
 
 pub fn localized_message(language: Language, key: &str) -> Option<&'static str> {

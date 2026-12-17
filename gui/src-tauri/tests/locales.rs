@@ -124,8 +124,14 @@ fn required_ui_keys_exist_in_both_languages() {
     ];
 
     for key in required_keys {
-        assert!(zh.contains_key(key), "zh-CN is missing required key `{key}`");
-        assert!(en.contains_key(key), "en-US is missing required key `{key}`");
+        assert!(
+            zh.contains_key(key),
+            "zh-CN is missing required key `{key}`"
+        );
+        assert!(
+            en.contains_key(key),
+            "en-US is missing required key `{key}`"
+        );
     }
 }
 
@@ -157,13 +163,11 @@ fn placeholders_match_and_required_placeholders_are_present() {
     );
 
     assert_exact_placeholders(
-        zh.get("progress.unknown")
-            .expect("progress.unknown exists"),
+        zh.get("progress.unknown").expect("progress.unknown exists"),
         &["time"],
     );
     assert_exact_placeholders(
-        en.get("progress.unknown")
-            .expect("progress.unknown exists"),
+        en.get("progress.unknown").expect("progress.unknown exists"),
         &["time"],
     );
 
@@ -213,9 +217,9 @@ fn all_diagnostic_codes_have_reason_and_action_in_both_languages() {
 
         for (language, catalog) in [("zh-CN", &zh), ("en-US", &en)] {
             for (kind, key) in [("reason", &reason_key), ("action", &action_key)] {
-                let value = catalog.get(key).unwrap_or_else(|| {
-                    panic!("{language}: missing {kind} key `{key}` for {code}")
-                });
+                let value = catalog
+                    .get(key)
+                    .unwrap_or_else(|| panic!("{language}: missing {kind} key `{key}` for {code}"));
 
                 assert!(
                     !value.trim().is_empty(),
@@ -264,8 +268,5 @@ fn complete_limit_descriptions_exist_in_both_languages() {
         &en,
         "Each PDF to split is limited to 128 MiB and 200 pages.",
     );
-    assert_contains_value(
-        &en,
-        "Each PDF is limited to 128 MiB and 1000 pages.",
-    );
+    assert_contains_value(&en, "Each PDF is limited to 128 MiB and 1000 pages.");
 }

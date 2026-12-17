@@ -212,19 +212,6 @@ jobs:
           }
           $sb.ToString() >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Diagnose working tree state (temporary, for package gate analysis)
-        if: always()
-        shell: pwsh
-        working-directory: gui
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $false
-          Write-Host '--- git status --porcelain ---'
-          git -C .. status --porcelain
-          Write-Host '--- git diff --name-only ---'
-          git -C .. diff --name-only
-          Write-Host '--- git diff --cached --name-only ---'
-          git -C .. diff --cached --name-only
-
       - name: Upload GUI release assets (artifacts only, never a release)
         uses: actions/upload-artifact@v4
         with:

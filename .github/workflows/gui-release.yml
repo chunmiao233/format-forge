@@ -1,0 +1,351 @@
+# format-forge GUI pipeline (SPEC section 8). Independent of the CLI
+# pipeline (.github/workflows/release.yml): triggers only on manual
+# dispatch and gui-v* tags, never on v* tags or release/** branches.
+# Manual dispatch uploads Actions artifacts only; publishing happens
+# solely in the protected `release` job on gui-v* tag pushes, after
+# supervision sign-off and Joe's approval (SPEC 8.1).
+name: GUI Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'gui-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify GUI (windows-2022)
+    runs-on: windows-2022
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.versions.outputs.version }}
+    steps:
+      - name: Disable Git automatic CRLF conversion before checkout
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify version consistency (tag, GUI Cargo, package.json, tauri.conf.json)
+        id: versions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cargo = Get-Content 'gui/src-tauri/Cargo.toml' -Raw
+          if ($cargo -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw 'GUI Cargo.toml version not found' }
+          $vCargo = $Matches[1]
+          $vPkg = (Get-Content 'gui/package.json' -Raw | ConvertFrom-Json).version
+          $vTauri = (Get-Content 'gui/src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json).version
+          if ($vCargo -ne $vPkg -or $vCargo -ne $vTauri) {
+            throw "Version mismatch: Cargo=$vCargo package.json=$vPkg tauri.conf.json=$vTauri"
+          }
+          if ($env:GITHUB_REF -like 'refs/tags/gui-v*') {
+            $vTag = $env:GITHUB_REF -replace '^refs/tags/gui-v', ''
+            if ($vTag -ne $vCargo) { throw "Tag version $vTag does not match GUI version $vCargo" }
+          }
+          "version=$vCargo" >> $env:GITHUB_OUTPUT
+          Write-Host "GUI version verified: $vCargo"
+
+      - name: Setup Node.js 24.22.1
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+
+      - name: Pin npm to 10.9.4 if the bundled version differs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((npm --version) -ne '10.9.4') { npm install -g npm@10.9.4 }
+          $actual = npm --version
+          if ($actual -ne '10.9.4') { throw "npm version is $actual, expected 10.9.4" }
+          Write-Host "npm $actual"
+
+      - name: Install Rust 1.100.1 (minimal, rustfmt, MSVC target)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target x86_64-pc-windows-msvc
+          rustup default 1.100.1
+          rustc --version
+
+      - name: Setup MSYS2 UCRT64 with pinned build tools
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            ca-certificates
+            curl
+            file
+            nasm
+            perl
+            tar
+            xz
+            bzip2
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - name: Record NASM directory for the PowerShell steps
+        shell: msys2 {0}
+        run: |
+          echo "NASM_DIR=$(cygpath -w "$(dirname "$(command -v nasm)")")" >> "$GITHUB_ENV"
+
+      - name: Build FFmpeg from source with the repo scripts and verify it
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export TARGET=x86_64-pc-windows-msvc
+          export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
+          bash scripts/build-ffmpeg.sh
+          bash scripts/verify-ffmpeg.sh
+          FFMPEG="engine/$TARGET/ffmpeg.exe"
+          "$FFMPEG" -hide_banner -protocols > "$RUNNER_TEMP/protocols.txt"
+          awk '/^Output:/{o=1} /^Input:/{o=0} o' "$RUNNER_TEMP/protocols.txt" | grep -qw pipe
+          mkdir -p "$RUNNER_TEMP/ffprobe-sample"
+          "$FFMPEG" -nostdin -v error -f lavfi -i 'sine=frequency=440:duration=1' -c:a pcm_s16le "$RUNNER_TEMP/ffprobe-sample/tone.wav"
+          "$FFMPEG" -nostdin -v info -i "$RUNNER_TEMP/ffprobe-sample/tone.wav" -progress pipe:1 -f null - > "$RUNNER_TEMP/progress.txt"
+          grep -Eq '^out_time_us=[1-9][0-9]*$' "$RUNNER_TEMP/progress.txt"
+          grep -qx 'progress=end' "$RUNNER_TEMP/progress.txt"
+
+      - name: CLI locked tests and release build
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          export TARGET=x86_64-pc-windows-msvc
+          export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
+          cargo test --locked --target "$TARGET"
+          cargo build --locked --release --target "$TARGET"
+
+      - name: Supply the coordinator-registered binary-asset manifest for smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Fixed expected hashes registered by the coordinator (supervision
+          # ruling 21). smoke.ps1 asserts the shipped assets against this
+          # manifest; the values are supplied verbatim here and are never
+          # computed from the files under test.
+          New-Item -ItemType Directory -Force 'binary-assets' | Out-Null
+          $lines = @(
+            '80e7a1217a26916fe1ead9b247fc4bc4b9a77ab5416995e4c50baf06139ee300  gui/src-tauri/icons/icon.ico',
+            '1b518cf767ba497f236a7753b26489f731c095ca8120a692fda581af64343187  gui/tests/fixtures/photo.png',
+            '24f6141646a577f93c15efd79d3ee864d10bb3cd97bf146ede43f30b1f423ebe  gui/tests/fixtures/book.pdf'
+          )
+          Set-Content -Path 'binary-assets/manifest.sha256' -Value $lines -Encoding ascii
+
+      - name: GUI checks, tests, bundle, package and smoke
+        shell: pwsh
+        working-directory: gui
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $target = 'x86_64-pc-windows-msvc'
+          # Append (never prepend) the MSYS2 NASM directory so the MSVC
+          # linker is not shadowed (SPEC 8.2).
+          $env:PATH = "$env:PATH;$env:NASM_DIR"
+          npm ci --no-audit --no-fund
+          New-Item -ItemType Directory -Force 'test-results' | Out-Null
+          node ci/check.mjs | Tee-Object -FilePath 'test-results/line-report.txt'
+          if ($LASTEXITCODE -ne 0) { throw 'Line-count gate failed (see test-results/line-report.txt)' }
+          cargo fmt --manifest-path src-tauri/Cargo.toml --package format-forge-gui -- --check
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --target $target
+          npm run tauri -- build --target $target --bundles nsis -- --locked
+          ./ci/package.ps1 -Target $target
+          ./ci/smoke.ps1 -Target $target
+
+      - name: Write acceptance walkthrough table to the job summary (SPEC 8.4 / 9.2)
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = '${{ steps.versions.outputs.version }}'
+          $sb = [System.Text.StringBuilder]::new()
+          [void]$sb.AppendLine('## format-forge GUI 验收走查表 / Acceptance walkthrough (SPEC 9.2)')
+          [void]$sb.AppendLine('')
+          [void]$sb.AppendLine("- 版本 / Version: $v")
+          [void]$sb.AppendLine("- 构建 / Build run: ${{ github.run_id }} (#${{ github.run_number }})")
+          [void]$sb.AppendLine("- 提交 / Commit: ${{ github.sha }}")
+          [void]$sb.AppendLine('')
+          [void]$sb.AppendLine('### 交付物摘要 / Asset SHA-256')
+          [void]$sb.AppendLine('')
+          $assets = Get-ChildItem 'gui/dist' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -notlike '*.sha256' }
+          if ($assets) {
+            [void]$sb.AppendLine('| 文件 / File | SHA-256 |')
+            [void]$sb.AppendLine('| --- | --- |')
+            foreach ($f in $assets) {
+              $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+              [void]$sb.AppendLine("| $($f.Name) | $h |")
+            }
+          } else {
+            [void]$sb.AppendLine('(构建未产出交付物 / no assets produced)')
+          }
+          [void]$sb.AppendLine('')
+          [void]$sb.AppendLine('### 双语逐屏走查 / Bilingual per-screen walkthrough')
+          [void]$sb.AppendLine('')
+          [void]$sb.AppendLine('先从中文切到英语完整执行一遍，再从英语切回中文完整重复；两种语言各截一组屏，逐项记录通过或缺陷。走查未完成并经监工签收前不得发布。')
+          [void]$sb.AppendLine('')
+          [void]$sb.AppendLine('| # | 检查项 / Check | 中→英 | 英→中 | 截图与备注 / Screenshots & notes |')
+          [void]$sb.AppendLine('| --- | --- | --- | --- | --- |')
+          $items = @(
+            '首页四入口、导航、设置、语言选项、恢复默认、保存失败、缺失目录、返回与关闭确认框',
+            '四个板块各自空态、拖入高亮、错类及未收提示、系统选择框标题与过滤器、已收列表、单删、清空',
+            '三类目标菜单、码率、静音、质量、尺寸、导出位置、单改与批量命名、冲突、上限说明及无效输入',
+            'PDF 五个操作逐一打开：合并顺序、拆分目录、旋转角度与页码串示例、范围错误、压缩说明与静态页损失提示',
+            '排队、准备、忙碌、已知与未知时长、取消中、已取消、保存、成功、跳过、失败、完成汇总、打开目录及失败提示；至少一次运行中切换和一次失败后切换',
+            '独立测试页逐项喂入 20 个错误枚举与四种限制详情，逐条读原因、动作、工具提示与无障碍名称',
+            '英文界面无残留中文、切回中文无残留英文；无未翻译键、截字、遮挡、错位、未填占位符；分别重启确认语言恢复'
+          )
+          for ($i = 0; $i -lt $items.Count; $i++) {
+            [void]$sb.AppendLine("| $($i + 1) | $($items[$i]) |  |  |  |")
+          }
+          $sb.ToString() >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload GUI release assets (artifacts only, never a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-release-assets
+          path: gui/dist/format-forge-gui-*
+          if-no-files-found: error
+
+      - name: Upload acceptance diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-acceptance-diagnostics
+          path: |
+            gui/test-results/**
+            gui/smoke-artifacts/**
+            gui/playwright-report/**
+          if-no-files-found: ignore
+
+  release:
+    name: Publish GUI release (protected)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/gui-v')
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    environment: gui-release
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download the verified build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: gui-release-assets
+          path: assets
+
+      - name: Verify the exact asset set and checksums (SPEC 8.1)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = '${{ needs.build.outputs.version }}'
+          $t = 'x86_64-pc-windows-msvc'
+          $names = @(
+            "format-forge-gui-$v-$t-setup.exe",
+            "format-forge-gui-$v-$t-portable.exe",
+            "format-forge-gui-$v-THIRD_PARTY_NOTICES.txt",
+            "format-forge-gui-$v-legal-and-sources.tar.gz"
+          )
+          $expected = @()
+          foreach ($n in $names) { $expected += $n; $expected += "$n.sha256" }
+          $actual = Get-ChildItem 'assets' -File | ForEach-Object { $_.Name }
+          if (Compare-Object ($expected | Sort-Object) ($actual | Sort-Object)) {
+            throw "Asset set mismatch. Expected: $($expected -join ', ') Actual: $($actual -join ', ')"
+          }
+          foreach ($n in $names) {
+            # Strict full-content check (SPEC 8.1): the .sha256 file must be
+            # exactly "<lowercase sha256><two spaces><filename><LF>".
+            $raw = [System.IO.File]::ReadAllText((Resolve-Path "assets/$n.sha256"))
+            $hash = (Get-FileHash "assets/$n" -Algorithm SHA256).Hash.ToLower()
+            if (-not [string]::Equals($raw, "$hash  $n`n", [System.StringComparison]::Ordinal)) {
+              throw "Checksum file content mismatch for $n"
+            }
+            Write-Host "OK $n $hash"
+          }
+
+      - name: Verify supervisor sign-off for this tag before publishing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Verifiable sign-off gate (SPEC 8.4 / 9.2): the bilingual
+          # walkthrough must be completed on this build's artifacts and
+          # signed off by the supervisor, with Joe's release approval,
+          # before any Release is created. The sign-off is a JSON file
+          # committed to main at gui/release-signoff/<tag>.json with
+          # fields: tag, commit, walkthrough="complete", supervisor,
+          # approved_by="Joe". Missing or mismatched sign-off stops here.
+          $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
+          $resp = (gh api "repos/$env:GH_REPO/contents/gui/release-signoff/$tag.json?ref=main") | ConvertFrom-Json
+          $signoff = [System.Text.Encoding]::UTF8.GetString(
+            [System.Convert]::FromBase64String(($resp.content -replace '\s', ''))) | ConvertFrom-Json
+          $soTag = [string]$signoff.tag
+          $soCommit = [string]$signoff.commit
+          $soWalkthrough = [string]$signoff.walkthrough
+          $soSupervisor = [string]$signoff.supervisor
+          $soApprovedBy = [string]$signoff.approved_by
+          if ($soTag -cne $tag) { throw "Sign-off tag $soTag does not match $tag" }
+          if ($soCommit -cne $env:GITHUB_SHA) { throw "Sign-off commit $soCommit does not match build commit $env:GITHUB_SHA" }
+          if ($soWalkthrough -cne 'complete') { throw 'Sign-off does not record a completed walkthrough' }
+          if ([string]::IsNullOrWhiteSpace($soSupervisor)) { throw 'Sign-off has no supervisor' }
+          if ($soApprovedBy -cne 'Joe') { throw 'Sign-off has no approval from Joe' }
+          Write-Host "Sign-off verified for $tag (supervisor: $soSupervisor)"
+
+      - name: Verify the tag points at this build commit and no release exists yet
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
+          $refObj = (gh api "repos/$env:GH_REPO/git/ref/tags/$tag") | ConvertFrom-Json
+          $sha = $refObj.object.sha
+          if ($refObj.object.type -eq 'tag') {
+            $tagObj = (gh api "repos/$env:GH_REPO/git/tags/$sha") | ConvertFrom-Json
+            $sha = $tagObj.object.sha
+          }
+          if ($sha -ne $env:GITHUB_SHA) {
+            throw "Tag $tag resolves to $sha but this build commit is $env:GITHUB_SHA"
+          }
+          $PSNativeCommandUseErrorActionPreference = $false
+          $resp = gh api "repos/$env:GH_REPO/releases/tags/$tag" 2>&1
+          $code = $LASTEXITCODE
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($code -eq 0) { throw "Release $tag already exists; refusing to overwrite" }
+          if ("$resp" -notmatch 'Not Found') { throw "Release existence check failed: $resp" }
+
+      - name: Create the GUI release (never latest, never overwrite)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
+          $notes = @'
+          format-forge 图形界面版：离线本地文件格式转换（图片 / 音频 / 视频 / PDF），单文件程序，无需联网安装。
+
+          前提 / Prerequisites
+          - 需要 WebView2 运行时。Windows 11 与较新的 Windows 10 通常已自带；若启动时提示缺失，请按 gui/README.md 的指引以管理员身份离线安装 WebView2。
+          - Requires the WebView2 runtime. If it is missing, follow the offline administrator install guidance in gui/README.md.
+
+          说明 / Notes
+          - 本安装包未做代码签名，Windows 可能弹出 SmartScreen 提示，请核对本页公布的 SHA-256 摘要后再运行。
+          - This build is not code-signed. Verify the published SHA-256 sums before running.
+          - 安装器为单用户模式，无需管理员权限。/ The installer is per-user and needs no administrator rights.
+          '@
+          Set-Content -Path 'release-notes.md' -Value $notes -Encoding utf8
+          $assets = Get-ChildItem 'assets' -File | ForEach-Object { $_.FullName }
+          gh release create $tag --verify-tag --latest=false --title "format-forge GUI $tag" --notes-file 'release-notes.md' $assets

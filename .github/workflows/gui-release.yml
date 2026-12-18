@@ -279,7 +279,8 @@ jobs:
           name: gui-cargo-registry
           path: C:\Users\runneradmin\.cargo\registry
 
-      - name: Package with heartbeat (package.ps1 unchanged)
+      - name: Package with heartbeat
+        timeout-minutes: 45
         shell: pwsh
         working-directory: gui
         run: |
@@ -307,6 +308,8 @@ jobs:
               if ($nf -and ($null -eq $newest -or $nf.LastWriteTime -gt $newest)) { $newest = $nf.LastWriteTime }
             }
             Write-Host "[heartbeat] elapsed_min=$elapsed dist_files=$($distFiles.Count) dist_bytes=$distBytes stage_files=$stageFiles stage_bytes=$stageBytes newest_stage_write=$newest"
+            if (Test-Path $outLog) { Write-Host '--- package.ps1 progress (tail) ---'; Get-Content $outLog -Tail 25 | ForEach-Object { Write-Host $_ } }
+            if (Test-Path $errLog) { $errTail = @(Get-Content $errLog -Tail 10); if ($errTail.Count -gt 0) { Write-Host '--- package.ps1 stderr (tail) ---'; $errTail | ForEach-Object { Write-Host $_ } } }
           }
           $proc.WaitForExit()
           if (Test-Path $outLog) { Get-Content $outLog | ForEach-Object { Write-Host $_ } }

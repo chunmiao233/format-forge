@@ -16,6 +16,19 @@ try {
 }
 $OutputEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
 
+function Write-PackageProgress {
+    param([Parameter(Mandatory = $true)][string]$Message)
+
+    # Progress is written to the host (information) stream only. Several
+    # functions in this script use the success output stream as their
+    # return channel, so progress text must never enter that stream.
+    # Added after the round 6-8 stalls: the script previously produced
+    # no output at all until it finished, which made a hang impossible
+    # to localize from the CI log.
+    $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+    Write-Host "[package][$stamp] $Message"
+}
+
 function Get-FullPathNormalized {
     param([Parameter(Mandatory = $true)][string]$Path)
 
@@ -116,7 +129,12 @@ function Invoke-NativeCapture {
 
         $exitCode = 0
         try {
-            & $FilePath @Arguments 1> $stdoutPath 2> $stderrPath
+            # Feed the child an immediately-at-EOF stdin. In CI this
+            # script's own stdin is an open runner pipe that never
+            # reaches EOF; a child process that reads (or waits on)
+            # stdin would otherwise block forever with no output. No
+            # call site in this script needs interactive stdin.
+            $null | & $FilePath @Arguments 1> $stdoutPath 2> $stderrPath
             $exitCode = $LASTEXITCODE
         } finally {
             if ($hadNativePreference) {
@@ -811,6 +829,8 @@ if (Test-Path -LiteralPath $systemTar -PathType Leaf) {
     $tarExe = Get-RequiredCommand -Name "tar.exe"
 }
 
+Write-PackageProgress "phase 1/8: preflight (git cleanliness, tracked files, lock snapshots)"
+
 Assert-GitClean -GitExe $gitExe -RepoRoot $repoRoot
 
 $trackedFiles = @(
@@ -1007,6 +1027,8 @@ $engineInfo = Get-EngineInfo -EnginePath $enginePath
 $ffmpegSources = @(Get-FFmpegSources -RepoRoot $repoRoot)
 $dependencyInfo = Get-RuntimeDependencyInfo -CargoExe $cargoExe -GuiCrateDir $guiCrateDir -RepoRoot $repoRoot -TargetTriple $Target
 
+Write-PackageProgress "preflight ok: commit=$commit version=$version runtime-mapped=$($dependencyInfo.MappedEntries.Count) third-party=$($dependencyInfo.ThirdPartyEntries.Count)"
+
 $gplSourcePath = Find-GplFile -RepoRoot $repoRoot
 
 $assetPrefix = "format-forge-gui-$version"
@@ -1031,6 +1053,8 @@ $workDir = Join-Path $outputParent (".ffgui-work-" + $token)
 try {
     New-Item -ItemType Directory -Path $stageOut -Force | Out-Null
     New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+
+    Write-PackageProgress "phase 2/8: staging deliverable executables"
 
     $portablePath = Join-Path $stageOut $portableName
     $setupPath = Join-Path $stageOut $setupName
@@ -1064,6 +1088,8 @@ try {
 
     $noticesPath = Join-Path $stageOut $noticesName
     Write-Utf8Lf -Path $noticesPath -Text $noticesText
+
+    Write-PackageProgress "phase 3/8: compliance tree (repository source archive)"
 
     $legalLeaf = "format-forge-gui-$version"
     $legalTop = Join-Path $workDir $legalLeaf
@@ -1114,13 +1140,19 @@ try {
         }
     }
 
+    Write-PackageProgress "phase 4/8: dependency sources copy (robocopy per crate + crate licenses)"
+
     $dependencySourcesRoot = Join-Path $legalTop "dependency-sources"
     $rustSourcesRoot = Join-Path $dependencySourcesRoot "rust"
     New-Item -ItemType Directory -Path $rustSourcesRoot -Force | Out-Null
     $rustLicensesRoot = Join-Path $licensesRoot "rust"
     New-Item -ItemType Directory -Path $rustLicensesRoot -Force | Out-Null
 
+    $crateTotal = @($dependencyInfo.ThirdPartyEntries).Count
+    $crateIndex = 0
     foreach ($entry in @($dependencyInfo.ThirdPartyEntries)) {
+        $crateIndex += 1
+        Write-PackageProgress "crate $crateIndex/${crateTotal}: $($entry.Package.name) $($entry.Package.version)"
         Assert-RegularDirectory -Path $entry.SourceDirectory -Label "Crate source directory"
         $crateDestination = Join-Path $rustSourcesRoot $entry.StagingName
         $copyResult = Invoke-NativeCapture -FilePath $robocopyExe -Arguments @(
@@ -1145,19 +1177,28 @@ try {
         Copy-CrateLicenses -SourceDir $entry.SourceDirectory -LicenseDest (Join-Path $rustLicensesRoot $entry.StagingName) -Entry $entry
     }
 
+    Write-PackageProgress "phase 5/8: ffmpeg source license extraction (7 archives)"
+
     $ffmpegLicenseRoot = Join-Path $licensesRoot "ffmpeg-sources"
     New-Item -ItemType Directory -Path $ffmpegLicenseRoot -Force | Out-Null
     foreach ($sourcePackage in @($ffmpegSources)) {
         $archiveLicenseDir = Join-Path $ffmpegLicenseRoot $sourcePackage.Name
         New-Item -ItemType Directory -Path $archiveLicenseDir -Force | Out-Null
+        Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): listing members"
         $licenseMembers = @(Get-SafeLicenseMembers -TarExe $tarExe -ArchivePath $sourcePackage.Path)
+        Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): $($licenseMembers.Count) member(s) matched"
 
-        foreach ($member in $licenseMembers) {
-            $null = Invoke-NativeChecked -FilePath $tarExe -Arguments @(
-                "-xf", $sourcePackage.Path,
-                "-C", $archiveLicenseDir,
-                $member
-            ) -Description "extract license member $member"
+        if ($licenseMembers.Count -gt 0) {
+            # Extract every matched member in ONE tar invocation. The
+            # previous per-member loop re-decompressed the whole
+            # archive once per member; file/byte accounting of the
+            # round 8 staging tree shows the package runs stalled in
+            # this section, before any member was written. A single
+            # pass produces the identical extracted file set.
+            Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): extracting in one tar call"
+            $extractArguments = @("-xf", $sourcePackage.Path, "-C", $archiveLicenseDir) + $licenseMembers
+            $null = Invoke-NativeChecked -FilePath $tarExe -Arguments $extractArguments -Description "extract license members from $($sourcePackage.Name)"
+            Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): extraction done"
         }
 
         $sourceInfo = New-Object -TypeName System.Text.StringBuilder
@@ -1189,6 +1230,8 @@ try {
     [void]$readme.AppendLine("the released binary and must not be used as a replacement build input.")
     Write-Utf8Lf -Path (Join-Path $legalTop "README-COMPLIANCE.txt") -Text $readme.ToString()
 
+    Write-PackageProgress "phase 6/8: compliance archive creation (tar -czf)"
+
     $legalArchivePath = Join-Path $stageOut $legalName
     $null = Invoke-NativeChecked -FilePath $tarExe -Arguments @(
         "-czf", $legalArchivePath,
@@ -1196,6 +1239,9 @@ try {
         $legalLeaf
     ) -Description "create compliance source archive"
     Assert-RegularFile -Path $legalArchivePath -Label "Compliance source archive"
+    Write-PackageProgress "compliance archive created: $((Get-Item -LiteralPath $legalArchivePath).Length) bytes"
+
+    Write-PackageProgress "phase 7/8: checksums and final repository verification"
 
     foreach ($name in $deliverableNames) {
         $filePath = Join-Path $stageOut $name
@@ -1235,6 +1281,8 @@ try {
     }
     Assert-GitClean -GitExe $gitExe -RepoRoot $repoRoot
 
+    Write-PackageProgress "phase 8/8: publishing staging output to dist"
+
     if (Test-Path -LiteralPath $outFull) {
         $existingOutput = Get-Item -LiteralPath $outFull -Force
         if (($existingOutput.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
@@ -1253,6 +1301,8 @@ try {
     if ($finalEntries.Count -ne 8) {
         throw "Final output directory does not contain exactly eight files: $outFull"
     }
+
+    Write-PackageProgress "done: all phases complete"
 
     Write-Output "GUI package artifacts created in $outFull"
     foreach ($name in $deliverableNames) {

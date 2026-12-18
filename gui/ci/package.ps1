@@ -187,6 +187,59 @@ function Get-RequiredCommand {
     return [string]$command.Source
 }
 
+function Get-SevenZipExe {
+    # The FFmpeg source license extraction (phase 5) uses 7-Zip instead of
+    # bsdtar: the System32 bsdtar list call on ffmpeg-8.1.2.tar.xz never
+    # returns on the windows-2022 runner image (rounds 8 and 9 both stalled
+    # on exactly that call). There is deliberately no bsdtar fallback for
+    # the compressed source archives: if 7-Zip is missing, fail loudly.
+    $candidates = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+        $candidates += (Join-Path $env:ProgramFiles "7-Zip\7z.exe")
+    }
+    $programFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+    if (-not [string]::IsNullOrWhiteSpace($programFilesX86)) {
+        $candidates += (Join-Path $programFilesX86 "7-Zip\7z.exe")
+    }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return [string]$candidate
+        }
+    }
+    foreach ($name in @("7z.exe", "7z")) {
+        $command = Get-Command -Name $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $command) {
+            return [string]$command.Source
+        }
+    }
+    throw "7-Zip (7z.exe) was not found in the standard Program Files locations or on PATH. The FFmpeg source license extraction requires 7-Zip and does not fall back to bsdtar."
+}
+
+function Get-SevenZipInnerTarPath {
+    param(
+        [Parameter(Mandatory = $true)][string]$SevenZipExe,
+        [Parameter(Mandatory = $true)][string]$ArchivePath,
+        [Parameter(Mandatory = $true)][string]$ScratchDir
+    )
+
+    # The seven FFmpeg source archives pinned by ffmpeg.lock are compound
+    # archives (.tar.xz / .tar.gz). bsdtar opens both layers in one call;
+    # 7-Zip handles one layer at a time, so the inner .tar payload is
+    # materialized in a scratch directory first and the caller then lists
+    # and extracts from that .tar with 7-Zip as well.
+    New-Item -ItemType Directory -Path $ScratchDir -Force | Out-Null
+    $null = Invoke-NativeChecked -FilePath $SevenZipExe -Arguments @("x", "-y", "-o$ScratchDir", "--", $ArchivePath) -Description "7z unpack outer layer of $ArchivePath"
+    $innerFiles = @(Get-ChildItem -LiteralPath $ScratchDir -File -Force)
+    if ($innerFiles.Count -ne 1) {
+        throw "Expected exactly one inner file when unpacking $ArchivePath with 7-Zip, found $($innerFiles.Count)."
+    }
+    $innerPath = [string]$innerFiles[0].FullName
+    if (-not $innerPath.EndsWith(".tar", [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Inner payload of $ArchivePath is not a .tar file: $innerPath"
+    }
+    return $innerPath
+}
+
 function Read-JsonFile {
     param([Parameter(Mandatory = $true)][string]$Path)
 
@@ -567,29 +620,64 @@ function Get-RuntimeDependencyInfo {
 
 function Get-SafeLicenseMembers {
     param(
-        [Parameter(Mandatory = $true)][string]$TarExe,
-        [Parameter(Mandatory = $true)][string]$ArchivePath
+        [Parameter(Mandatory = $true)][string]$SevenZipExe,
+        [Parameter(Mandatory = $true)][string]$InnerTarPath
     )
 
-    $listing = Invoke-NativeChecked -FilePath $TarExe -Arguments @("-tf", $ArchivePath) -Description "tar list $ArchivePath"
-    $lines = $listing.StandardOutput -split "\r?\n"
+    $listing = Invoke-NativeChecked -FilePath $SevenZipExe -Arguments @("l", "-slt", "--", $InnerTarPath) -Description "7z list $InnerTarPath"
+
+    # Parse the 7-Zip technical listing. Item blocks start after the line
+    # of ten dashes that separates the archive header from the items; each
+    # block carries a "Path = ..." line and, for directories, "Folder = +".
+    # A tar listing marks directories with a trailing "/", but 7-Zip
+    # reports them without it, so the Folder flag is what keeps directory
+    # entries out of the member set here.
+    $entries = @()
+    $inItems = $false
+    $currentPath = $null
+    $currentFolder = $false
+    foreach ($line in ($listing.StandardOutput -split "\r?\n")) {
+        if (-not $inItems) {
+            if ($line -eq "----------") {
+                $inItems = $true
+            }
+            continue
+        }
+        if ([string]::IsNullOrWhiteSpace($line)) {
+            if ($null -ne $currentPath) {
+                $entries += [pscustomobject]@{ Path = [string]$currentPath; Folder = [bool]$currentFolder }
+                $currentPath = $null
+                $currentFolder = $false
+            }
+            continue
+        }
+        if ($line.StartsWith("Path = ")) {
+            $currentPath = $line.Substring(7)
+        } elseif ($line -eq "Folder = +") {
+            $currentFolder = $true
+        }
+    }
+    if ($null -ne $currentPath) {
+        $entries += [pscustomobject]@{ Path = [string]$currentPath; Folder = [bool]$currentFolder }
+    }
+    if ((-not $inItems) -or $entries.Count -eq 0) {
+        throw "7-Zip listing of $InnerTarPath produced no items."
+    }
+
     $seen = @{}
     $members = @()
 
-    foreach ($line in $lines) {
-        if ([string]::IsNullOrWhiteSpace($line)) {
-            continue
-        }
-        $member = [string]$line
-        if ($member.EndsWith("/") -or $member.EndsWith("\")) {
+    foreach ($entry in $entries) {
+        $member = [string]$entry.Path
+        if ($entry.Folder -or $member.EndsWith("/") -or $member.EndsWith("\")) {
             continue
         }
         if ($member.StartsWith("/") -or $member.StartsWith("\") -or $member -match "^[A-Za-z]:") {
-            throw "Unsafe absolute member in source archive: $ArchivePath :: $member"
+            throw "Unsafe absolute member in source archive: $InnerTarPath :: $member"
         }
         $segments = $member -split "[\\/]"
         if ($segments -contains "..") {
-            throw "Unsafe parent member in source archive: $ArchivePath :: $member"
+            throw "Unsafe parent member in source archive: $InnerTarPath :: $member"
         }
         if ($member -match "(?i)(^|[\\/])(LICEN[CS]E|COPYING|NOTICE|UNLICENSE|COPYRIGHT|PATENTS)([._-][^\\/]*)?$") {
             if (-not $seen.ContainsKey($member)) {
@@ -828,6 +916,13 @@ if (Test-Path -LiteralPath $systemTar -PathType Leaf) {
 } else {
     $tarExe = Get-RequiredCommand -Name "tar.exe"
 }
+# bsdtar is still used for the uncompressed repository.tar and for
+# creating the compliance archive, but the compressed FFmpeg source
+# archives in phase 5 are listed and extracted with 7-Zip only (see
+# Get-SevenZipExe). Resolve it during preflight so a missing 7-Zip
+# fails the run immediately instead of an hour into packaging.
+$sevenZipExe = Get-SevenZipExe
+Write-PackageProgress "preflight tool: 7-Zip resolved at $sevenZipExe (FFmpeg source license extraction)"
 
 Write-PackageProgress "phase 1/8: preflight (git cleanliness, tracked files, lock snapshots)"
 
@@ -1177,29 +1272,37 @@ try {
         Copy-CrateLicenses -SourceDir $entry.SourceDirectory -LicenseDest (Join-Path $rustLicensesRoot $entry.StagingName) -Entry $entry
     }
 
-    Write-PackageProgress "phase 5/8: ffmpeg source license extraction (7 archives)"
+    Write-PackageProgress "phase 5/8: ffmpeg source license extraction via 7-Zip (7 archives)"
 
     $ffmpegLicenseRoot = Join-Path $licensesRoot "ffmpeg-sources"
     New-Item -ItemType Directory -Path $ffmpegLicenseRoot -Force | Out-Null
+    # Scratch space for the inner .tar payloads. It lives under the
+    # packaging work directory (cleaned up by the script's finally
+    # block) but outside the compliance tree, so the decompressed
+    # payloads never enter the compliance archive.
+    $sevenZipScratchRoot = Join-Path $workDir "7z-inner-tar"
+    New-Item -ItemType Directory -Path $sevenZipScratchRoot -Force | Out-Null
     foreach ($sourcePackage in @($ffmpegSources)) {
         $archiveLicenseDir = Join-Path $ffmpegLicenseRoot $sourcePackage.Name
         New-Item -ItemType Directory -Path $archiveLicenseDir -Force | Out-Null
-        Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): listing members"
-        $licenseMembers = @(Get-SafeLicenseMembers -TarExe $tarExe -ArchivePath $sourcePackage.Path)
+        $archiveScratchDir = Join-Path $sevenZipScratchRoot $sourcePackage.Name
+        Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): unpacking outer layer with 7-Zip"
+        $innerTarPath = Get-SevenZipInnerTarPath -SevenZipExe $sevenZipExe -ArchivePath $sourcePackage.Path -ScratchDir $archiveScratchDir
+        Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): listing members with 7-Zip"
+        $licenseMembers = @(Get-SafeLicenseMembers -SevenZipExe $sevenZipExe -InnerTarPath $innerTarPath)
         Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): $($licenseMembers.Count) member(s) matched"
 
         if ($licenseMembers.Count -gt 0) {
-            # Extract every matched member in ONE tar invocation. The
-            # previous per-member loop re-decompressed the whole
-            # archive once per member; file/byte accounting of the
-            # round 8 staging tree shows the package runs stalled in
-            # this section, before any member was written. A single
-            # pass produces the identical extracted file set.
-            Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): extracting in one tar call"
-            $extractArguments = @("-xf", $sourcePackage.Path, "-C", $archiveLicenseDir) + $licenseMembers
-            $null = Invoke-NativeChecked -FilePath $tarExe -Arguments $extractArguments -Description "extract license members from $($sourcePackage.Name)"
+            # Extract every matched member in ONE 7-Zip invocation. The
+            # original per-member loop re-decompressed the whole archive
+            # once per member; a single pass produces the identical
+            # extracted file set.
+            Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): extracting in one 7-Zip call"
+            $extractArguments = @("x", "-y", "-o$archiveLicenseDir", "--", $innerTarPath) + $licenseMembers
+            $null = Invoke-NativeChecked -FilePath $sevenZipExe -Arguments $extractArguments -Description "7z extract license members from $($sourcePackage.Name)"
             Write-PackageProgress "ffmpeg license: $($sourcePackage.Name): extraction done"
         }
+        Remove-Item -LiteralPath $archiveScratchDir -Recurse -Force -ErrorAction SilentlyContinue
 
         $sourceInfo = New-Object -TypeName System.Text.StringBuilder
         [void]$sourceInfo.AppendLine("Archive: $($sourcePackage.Name)")

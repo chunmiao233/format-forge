@@ -978,7 +978,7 @@ try {
         throw "Unsupported GUI target: $Target"
     }
 
-    $nodeCommand = Get-Command node -CommandType Application -ErrorAction Stop
+    $nodeCommand = Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $nodePath = [string]$nodeCommand.Source
     if ([string]::IsNullOrWhiteSpace($nodePath)) {
         $nodePath = [string]$nodeCommand.Definition

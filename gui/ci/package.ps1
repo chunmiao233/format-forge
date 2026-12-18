@@ -1027,7 +1027,7 @@ $engineInfo = Get-EngineInfo -EnginePath $enginePath
 $ffmpegSources = @(Get-FFmpegSources -RepoRoot $repoRoot)
 $dependencyInfo = Get-RuntimeDependencyInfo -CargoExe $cargoExe -GuiCrateDir $guiCrateDir -RepoRoot $repoRoot -TargetTriple $Target
 
-Write-PackageProgress "preflight ok: commit=$commit version=$version runtime-mapped=$($dependencyInfo.MappedEntries.Count) third-party=$($dependencyInfo.ThirdPartyEntries.Count)"
+Write-PackageProgress "preflight ok: commit=$commit version=$version runtime-mapped=$($dependencyInfo.RuntimeEntries.Count) third-party=$($dependencyInfo.ThirdPartyEntries.Count)"
 
 $gplSourcePath = Find-GplFile -RepoRoot $repoRoot
 

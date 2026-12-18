@@ -162,16 +162,27 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml --locked --target $target
           npm run tauri -- build --target $target --bundles nsis -- --locked
 
-      - name: GUI package and smoke
-        timeout-minutes: 170
-        shell: pwsh
-        working-directory: gui
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $target = 'x86_64-pc-windows-msvc'
-          ./ci/package.ps1 -Target $target
-          ./ci/smoke.ps1 -Target $target
+      - name: Upload package-job workspace inputs (artifacts only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-package-workspace
+          path: |
+            engine/x86_64-pc-windows-msvc/ffmpeg.exe
+            .cache/ffmpeg-sources/**
+            gui/src-tauri/target/x86_64-pc-windows-msvc/release/format-forge-gui.exe
+            gui/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/**
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+
+      - name: Upload package-job cargo registry (artifacts only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-cargo-registry
+          path: C:\Users\runneradmin\.cargo\registry
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
 
       - name: Write acceptance walkthrough table to the job summary (SPEC 8.4 / 9.2)
         if: always()
@@ -221,13 +232,6 @@ jobs:
           }
           $sb.ToString() >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Upload GUI release assets (artifacts only, never a release)
-        uses: actions/upload-artifact@v4
-        with:
-          name: gui-release-assets
-          path: gui/dist/format-forge-gui-*
-          if-no-files-found: error
-
       - name: Upload acceptance diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -239,10 +243,170 @@ jobs:
             gui/playwright-report/**
           if-no-files-found: ignore
 
+  package:
+    name: Package GUI (windows-2022)
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 240
+    steps:
+      - name: Disable Git automatic CRLF conversion before checkout
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Rust 1.100.1 (minimal, rustfmt, MSVC target)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target x86_64-pc-windows-msvc
+          rustup default 1.100.1
+          rustc --version
+
+      - name: Download the build-job workspace inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: gui-package-workspace
+          path: .
+
+      - name: Download the build-job cargo registry
+        uses: actions/download-artifact@v4
+        with:
+          name: gui-cargo-registry
+          path: C:\Users\runneradmin\.cargo\registry
+
+      - name: Package with heartbeat (package.ps1 unchanged)
+        shell: pwsh
+        working-directory: gui
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = 'x86_64-pc-windows-msvc'
+          $outLog = Join-Path $env:RUNNER_TEMP 'package-out.log'
+          $errLog = Join-Path $env:RUNNER_TEMP 'package-err.log'
+          $proc = Start-Process pwsh -ArgumentList @('-NoProfile', '-File', './ci/package.ps1', '-Target', $target) -WorkingDirectory (Get-Location).Path -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
+          $start = Get-Date
+          while (-not $proc.HasExited) {
+            Start-Sleep -Seconds 300
+            $proc.Refresh()
+            if ($proc.HasExited) { break }
+            $elapsed = [int]((Get-Date) - $start).TotalMinutes
+            $distFiles = @(Get-ChildItem 'dist' -File -Recurse -ErrorAction SilentlyContinue)
+            $distBytes = ($distFiles | Measure-Object Length -Sum).Sum
+            if ($null -eq $distBytes) { $distBytes = 0 }
+            $stageFiles = 0; $stageBytes = 0; $newest = $null
+            foreach ($d in @(Get-ChildItem '.' -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.ffgui-*' })) {
+              $fs = @(Get-ChildItem $d.FullName -File -Recurse -ErrorAction SilentlyContinue)
+              $stageFiles += $fs.Count
+              $sb2 = ($fs | Measure-Object Length -Sum).Sum
+              if ($null -ne $sb2) { $stageBytes += $sb2 }
+              $nf = $fs | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+              if ($nf -and ($null -eq $newest -or $nf.LastWriteTime -gt $newest)) { $newest = $nf.LastWriteTime }
+            }
+            Write-Host "[heartbeat] elapsed_min=$elapsed dist_files=$($distFiles.Count) dist_bytes=$distBytes stage_files=$stageFiles stage_bytes=$stageBytes newest_stage_write=$newest"
+          }
+          $proc.WaitForExit()
+          if (Test-Path $outLog) { Get-Content $outLog | ForEach-Object { Write-Host $_ } }
+          if (Test-Path $errLog) { Get-Content $errLog | ForEach-Object { Write-Host $_ } }
+          if ($proc.ExitCode -ne 0) { throw "package.ps1 failed with exit code $($proc.ExitCode)" }
+
+      - name: Record final package directory state
+        if: always()
+        shell: pwsh
+        working-directory: gui
+        run: |
+          Write-Host '--- gui/dist ---'
+          Get-ChildItem 'dist' -File -Recurse -ErrorAction SilentlyContinue | Select-Object FullName, Length, LastWriteTime | Format-Table -AutoSize | Out-String | Write-Host
+          Write-Host '--- staging dirs ---'
+          Get-ChildItem '.' -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.ffgui-*' } | Select-Object FullName, LastWriteTime | Format-Table -AutoSize | Out-String | Write-Host
+
+      - name: Upload GUI release assets (artifacts only, never a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-release-assets
+          path: gui/dist/format-forge-gui-*
+          if-no-files-found: error
+
+  smoke:
+    name: Smoke GUI (windows-2022)
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Disable Git automatic CRLF conversion before checkout
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js 24.22.1
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+
+      - name: Install Rust 1.100.1 (minimal, rustfmt, MSVC target)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --target x86_64-pc-windows-msvc
+          rustup default 1.100.1
+          rustc --version
+
+      - name: Download the packaged GUI release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: gui-release-assets
+          path: gui/dist
+
+      - name: Download the build-job cargo registry
+        uses: actions/download-artifact@v4
+        with:
+          name: gui-cargo-registry
+          path: C:\Users\runneradmin\.cargo\registry
+
+      - name: Supply the coordinator-registered binary-asset manifest for smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force 'binary-assets' | Out-Null
+          $lines = @(
+            '80e7a1217a26916fe1ead9b247fc4bc4b9a77ab5416995e4c50baf06139ee300  gui/src-tauri/icons/icon.ico',
+            '1b518cf767ba497f236a7753b26489f731c095ca8120a692fda581af64343187  gui/tests/fixtures/photo.png',
+            '24f6141646a577f93c15efd79d3ee864d10bb3cd97bf146ede43f30b1f423ebe  gui/tests/fixtures/book.pdf'
+          )
+          Set-Content -Path 'binary-assets/manifest.sha256' -Value $lines -Encoding ascii
+
+      - name: GUI smoke
+        timeout-minutes: 45
+        shell: pwsh
+        working-directory: gui
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $target = 'x86_64-pc-windows-msvc'
+          ./ci/smoke.ps1 -Target $target
+
+      - name: Upload smoke diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-smoke-diagnostics
+          path: |
+            gui/smoke-artifacts/**
+            gui/playwright-report/**
+          if-no-files-found: ignore
+
   release:
     name: Publish GUI release (protected)
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/gui-v')
-    needs: build
+    needs: [build, package, smoke]
     runs-on: windows-2022
     timeout-minutes: 30
     environment: gui-release

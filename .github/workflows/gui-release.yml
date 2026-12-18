@@ -144,7 +144,7 @@ jobs:
           )
           Set-Content -Path 'binary-assets/manifest.sha256' -Value $lines -Encoding ascii
 
-      - name: GUI checks, tests, bundle, package and smoke
+      - name: GUI checks, tests and bundle
         shell: pwsh
         working-directory: gui
         run: |
@@ -161,6 +161,15 @@ jobs:
           cargo fmt --manifest-path src-tauri/Cargo.toml --package format-forge-gui -- --check
           cargo test --manifest-path src-tauri/Cargo.toml --locked --target $target
           npm run tauri -- build --target $target --bundles nsis -- --locked
+
+      - name: GUI package and smoke
+        timeout-minutes: 170
+        shell: pwsh
+        working-directory: gui
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $target = 'x86_64-pc-windows-msvc'
           ./ci/package.ps1 -Target $target
           ./ci/smoke.ps1 -Target $target
 

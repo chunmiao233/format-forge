@@ -353,6 +353,24 @@ jobs:
         with:
           node-version: '24.22.1'
 
+      - name: Pin npm to 10.9.4 if the bundled version differs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((npm --version) -ne '10.9.4') { npm install -g npm@10.9.4 }
+          $actual = npm --version
+          if ($actual -ne '10.9.4') { throw "npm version is $actual, expected 10.9.4" }
+          Write-Host "npm $actual"
+
+      - name: Install GUI dependencies for smoke (npm ci)
+        shell: pwsh
+        working-directory: gui
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --no-audit --no-fund
+
       - name: Install Rust 1.100.1 (minimal, rustfmt, MSVC target)
         shell: pwsh
         run: |

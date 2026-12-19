@@ -3718,8 +3718,11 @@ function deriveCounts(rawSnapshot, items, fallbackTotal) {
 function normalizeSnapshot(rawSnapshot, requestedBatchId, fallbackTotal) {
   const raw = rawSnapshot && typeof rawSnapshot === "object" ? rawSnapshot : {};
   const batchIdRaw = raw.batchId ?? raw.batch_id ?? raw.id ?? requestedBatchId;
+  const batchIdNumber = Number(batchIdRaw);
   const batchId =
-    batchIdRaw !== undefined && batchIdRaw !== null ? String(batchIdRaw) : null;
+    batchIdRaw !== undefined && batchIdRaw !== null && Number.isFinite(batchIdNumber)
+      ? batchIdNumber
+      : null;
   const revisionValue = Number(raw.revision ?? raw.rev ?? 0);
   const revision = Number.isFinite(revisionValue) ? revisionValue : 0;
   const itemsRaw = raw.items ?? raw.tasks ?? raw.rows ?? [];
@@ -4085,7 +4088,7 @@ async function handleStart() {
       renderHeaderAndLocks();
       return;
     }
-    const batchId = String(batchIdRaw);
+    const batchId = Number(batchIdRaw);
     state.batchId = batchId;
     state.starting = false;
     state.running = true;

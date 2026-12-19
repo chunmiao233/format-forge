@@ -228,6 +228,9 @@ function svgIconText(text) {
 }
 
 function normalizeLocales(raw) {
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && Array.isArray(raw.locales)) {
+    raw = raw.locales;
+  }
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     return raw;
   }

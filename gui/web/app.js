@@ -2644,10 +2644,12 @@ function buildWireParams() {
         : definition.defaultValue;
   }
   if (state.section === "image") {
-    const result = { resizeEnabled: Boolean(visible.resizeEnabled) };
+    const result = {};
     if (visible.resizeEnabled) {
-      result.width = String(visible.width ?? "");
-      result.height = String(visible.height ?? "");
+      result.resize = {
+        width: String(visible.width ?? ""),
+        height: String(visible.height ?? ""),
+      };
     }
     if (hasOwn(visible, "quality")) {
       result.quality = String(visible.quality ?? "");
@@ -2684,7 +2686,7 @@ function buildWireParams() {
 function buildRequest(extra = {}) {
   const operation = state.section === "pdf" ? state.operation : null;
   const target = state.section === "pdf" ? "pdf" : state.target;
-  const overrides = [];
+  const overrides = {};
   let overrideIds;
   if (state.section === "pdf" && state.operation === "merge") {
     overrideIds = [MERGE_TOTAL_ID];
@@ -2693,16 +2695,20 @@ function buildRequest(extra = {}) {
   }
   for (const id of overrideIds) {
     if (hasOwn(state.overrides, id)) {
-      overrides.push({ id, stem: String(state.overrides[id] ?? "") });
+      // PlanRequest.overrides is a BTreeMap<String, Option<String>> keyed by
+      // source id; the merged-output override uses the reserved key "0"
+      // (plan.rs merge_override checks "0" before the first source id).
+      const key = id === MERGE_TOTAL_ID ? "0" : String(id);
+      overrides[key] = String(state.overrides[id] ?? "");
     }
   }
   return {
     section: state.section,
     operation,
     target,
-    sourceIds: state.sources.map((source) => source.id),
-    params: buildWireParams(),
-    naming: {
+    sourceIds: state.sources.map((source) => Number(source.id)),
+    options: buildWireParams(),
+    rules: {
       prefix: state.settings.naming.prefix,
       suffix: state.settings.naming.suffix,
     },
@@ -2727,7 +2733,7 @@ async function runPlan(revision) {
   }
   let raw;
   try {
-    raw = await invoke("plan", buildRequest({ revision }));
+    raw = await invoke("plan", { request: buildRequest({ revision }) });
   } catch (error) {
     if (revision !== state.planRevision) {
       return;
@@ -4053,7 +4059,7 @@ async function handleStart() {
     }
     let response;
     try {
-      response = await invoke("start", buildRequest());
+      response = await invoke("start", { request: buildRequest() });
     } catch (error) {
       const code = extractErrorCode(error);
       state.starting = false;

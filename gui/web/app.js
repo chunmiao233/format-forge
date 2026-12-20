@@ -2833,9 +2833,81 @@ async function runPlan(revision) {
   state.planBlockingErrors = normalized.blockingErrors;
   applyFormErrors(false);
   renderBatchBanner();
-  renderFileListPreservingFocus();
+  renderAfterPlanApplied();
   renderPreviewPanel();
   renderFooter();
+}
+
+// Structural signature of what renderFileList builds. When a plan response
+// applies and the signature is unchanged, only plan-derived cells (status,
+// output preview) can differ, so they are refreshed in place instead of
+// rebuilding the list: a full rebuild replaces every row node, including a
+// rename input the user is interacting with at that moment (round 26: the
+// post-addPaths plan landed mid-rename and destroyed the input node).
+let lastFileListSignature = null;
+
+function fileListSignature() {
+  return JSON.stringify([
+    state.section,
+    state.operation,
+    state.target,
+    state.sources.map((source) => `${source.id}#${source.rowKey}`),
+    state.running,
+    state.completed,
+    state.snapshot ? (state.snapshot.revision ?? "snapshot") : null,
+  ]);
+}
+
+function refreshPlanCellsInPlace() {
+  if (!els.fileList || lastFileListSignature === null) {
+    return false;
+  }
+  if (fileListSignature() !== lastFileListSignature) {
+    return false;
+  }
+  for (const row of els.fileList.querySelectorAll(".file-row")) {
+    const statusCell = row.querySelector(".status-cell");
+    if (!statusCell) {
+      continue;
+    }
+    const rowId = row.dataset.rowId;
+    if (
+      state.section === "pdf" &&
+      state.operation === "merge" &&
+      rowId === MERGE_TOTAL_ID
+    ) {
+      const snapshotItem = state.snapshot?.items?.[0] ?? null;
+      if (state.running || state.completed || snapshotItem) {
+        renderTaskStatusCell(statusCell, snapshotItem, MERGE_TOTAL_ID);
+      } else {
+        renderPlanStatusCell(statusCell, getPlanItem(MERGE_TOTAL_ID));
+      }
+      continue;
+    }
+    const source = state.sources.find((entry) => String(entry.id) === String(rowId));
+    if (!source) {
+      return false;
+    }
+    const snapshotItem = findSnapshotItemForSource(source, state.sources.indexOf(source));
+    if (state.running || state.completed || snapshotItem) {
+      renderTaskStatusCell(statusCell, snapshotItem, source.id);
+    } else {
+      renderPlanStatusCell(statusCell, getPlanItem(source.id));
+    }
+  }
+  updateProvisionalTargets();
+  return true;
+}
+
+function renderAfterPlanApplied() {
+  if (state.page !== "work") {
+    return;
+  }
+  if (refreshPlanCellsInPlace()) {
+    applyFormErrors(false);
+    return;
+  }
+  renderFileListPreservingFocus();
 }
 
 function renderFileListPreservingFocus() {
@@ -3491,6 +3563,7 @@ function renderFileList() {
   if (mergeRow) {
     els.fileList.append(mergeRow);
   }
+  lastFileListSignature = fileListSignature();
 }
 
 function renderRejectionNotice() {

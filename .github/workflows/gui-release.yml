@@ -410,6 +410,19 @@ jobs:
           )
           Set-Content -Path 'binary-assets/manifest.sha256' -Value $lines -Encoding ascii
 
+      - name: Setup MSYS2 UCRT64 with nasm for the reopen test build
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            nasm
+
+      - name: Record NASM directory for the smoke step
+        shell: msys2 {0}
+        run: |
+          echo "NASM_DIR=$(cygpath -w "$(dirname "$(command -v nasm)")")" >> "$GITHUB_ENV"
+
       - name: GUI smoke
         timeout-minutes: 45
         shell: pwsh
@@ -418,6 +431,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $target = 'x86_64-pc-windows-msvc'
+          # Append (never prepend) the MSYS2 NASM directory so the MSVC
+          # linker is not shadowed (SPEC 8.2); the reopen integration test
+          # compiles rav1d from source and its build script requires nasm.
+          $env:PATH = "$env:PATH;$env:NASM_DIR"
           ./ci/smoke.ps1 -Target $target
 
       - name: Upload smoke diagnostics

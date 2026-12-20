@@ -484,12 +484,19 @@ fn find_keyword(data: &[u8], start: usize, word: &[u8]) -> Option<usize> {
 }
 
 fn find_key(dictionary: &[u8], key: &[u8]) -> Option<usize> {
+    // All call sites in this test pass PDF name keys beginning with b'/'.
+    // A leading '/' is itself a PDF delimiter that starts a new name token,
+    // so adjacency to the preceding name (e.g. /Catalog/Pages) is valid.
+    // Keep the trailing-boundary check so /Page does not match /Pages.
+    let key_starts_with_slash = key.first().copied() == Some(b'/');
     let mut search_from = 0usize;
 
     while search_from < dictionary.len() {
         let relative = find_bytes(&dictionary[search_from..], key)?;
         let index = search_from + relative;
-        let before_ok = index == 0 || is_token_boundary(dictionary[index - 1]);
+        let before_ok = key_starts_with_slash
+            || index == 0
+            || is_token_boundary(dictionary[index - 1]);
         let after = index + key.len();
         let after_ok = after == dictionary.len() || is_token_boundary(dictionary[after]);
 

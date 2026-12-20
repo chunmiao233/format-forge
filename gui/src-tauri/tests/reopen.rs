@@ -494,9 +494,8 @@ fn find_key(dictionary: &[u8], key: &[u8]) -> Option<usize> {
     while search_from < dictionary.len() {
         let relative = find_bytes(&dictionary[search_from..], key)?;
         let index = search_from + relative;
-        let before_ok = key_starts_with_slash
-            || index == 0
-            || is_token_boundary(dictionary[index - 1]);
+        let before_ok =
+            key_starts_with_slash || index == 0 || is_token_boundary(dictionary[index - 1]);
         let after = index + key.len();
         let after_ok = after == dictionary.len() || is_token_boundary(dictionary[after]);
 

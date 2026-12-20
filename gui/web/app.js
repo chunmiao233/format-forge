@@ -126,6 +126,10 @@ const state = {
 const els = {};
 let bootPromise = null;
 let inspectChain = Promise.resolve();
+// True while the backend planner may still hold source records the frontend
+// has already dropped. Set after every successful inspect/plan; cleared only
+// by a successful empty-sourceIds plan sync (see syncPlannerClear).
+let plannerClearNeeded = false;
 let toastId = 0;
 let closeHandling = false;
 let languageChangeBound = false;
@@ -2591,6 +2595,29 @@ function invisiblePlanStale() {
   state.planTransportFailed = false;
 }
 
+function syncPlannerClear() {
+  if (!plannerClearNeeded || state.sources.length > 0 || !state.section) {
+    return;
+  }
+  // The backend planner syncs its records only from plan calls, and a plan
+  // with an empty sourceIds clears them all (build_plan_locked). canPlanNow
+  // never fires a plan for an empty source list, so without this sync the
+  // previous section's/batch's records stay active in the backend forever:
+  // the next section's inspect is rejected with ARGS/section and re-adding a
+  // file after "new batch" is rejected as a duplicate (round 22). Queue the
+  // clear on inspectChain so it lands before any later inspect.
+  const request = buildRequest({ revision: state.planRevision });
+  const run = inspectChain.then(async () => {
+    try {
+      await invoke("plan", { request });
+      plannerClearNeeded = false;
+    } catch {
+      // Keep the flag set: the next invalidatePlanAndValidate retries.
+    }
+  });
+  inspectChain = run.catch(() => {});
+}
+
 function invalidatePlanAndValidate(options = {}) {
   const delay = Number.isFinite(options.delay) ? options.delay : 120;
   const focus = options.focus === true;
@@ -2606,6 +2633,7 @@ function invalidatePlanAndValidate(options = {}) {
   renderFooter();
   updateProvisionalTargets();
   renderPreviewPanel();
+  syncPlannerClear();
   if (!canPlanNow()) {
     return;
   }
@@ -2734,6 +2762,7 @@ async function runPlan(revision) {
   let raw;
   try {
     raw = await invoke("plan", { request: buildRequest({ revision }) });
+    plannerClearNeeded = true;
   } catch (error) {
     if (revision !== state.planRevision) {
       return;
@@ -4559,6 +4588,7 @@ async function performAddPaths(paths) {
     renderFooter();
     return { accepted: [], rejected: [] };
   }
+  plannerClearNeeded = true;
   state.inspectBusy -= 1;
   if (
     state.page !== "work" ||

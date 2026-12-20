@@ -2323,7 +2323,14 @@ function normalizePlan(rawPlan) {
     }
     const item = {
       id,
-      output: normalizePathValue(entry.output ?? entry.outputPath ?? entry.output_path ?? entry.path),
+      // A plan row's `path` is its SOURCE path, never its output. The old
+      // `?? entry.path` fallback promoted the source path into the output
+      // slot for rows whose output is null — above all PDF merge rows, whose
+      // per-row outputs are always null — so the merged-output preview was
+      // pinned to the first source's own path and renaming the merged output
+      // never showed up in the preview (round 25 laptop repro with the real
+      // CI smoke: waitStartAndPreview timed out on the renamed joined.pdf).
+      output: normalizePathValue(entry.output ?? entry.outputPath ?? entry.output_path),
       error,
       blocking: Boolean(error && error.blocking),
       raw: entry,

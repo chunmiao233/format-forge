@@ -1460,8 +1460,16 @@ where
         .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
     let staged_path = staged.path().to_path_buf();
     drop(staged);
-    std::fs::remove_file(&staged_path)
-        .map_err(|error| ItemFailure::from_core(io_reason(error.kind())))?;
+    // Dropping the NamedTempFile already deleted the reserved file, so the
+    // name is free: NotFound from the explicit removal is the expected
+    // outcome, not an I/O failure. Only a real removal error is fatal.
+    match std::fs::remove_file(&staged_path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(ItemFailure::from_core(io_reason(error.kind())));
+        }
+    }
 
     if let Err(error) = write(&staged_path) {
         let _ = std::fs::remove_file(&staged_path);

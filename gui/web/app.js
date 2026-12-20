@@ -3778,6 +3778,32 @@ async function pollSnapshot() {
   if (batchId !== state.batchId || !state.running) {
     return;
   }
+  // The backend snapshot command serializes its Result<QueueSnapshot, ApiError>
+  // return value, so invoke resolves with an {"Ok": snapshot} / {"Err": error}
+  // envelope (unlike start, whose response is a bare struct). Unwrap before any
+  // snapshot field is read; an Err goes through the same error surface as the
+  // start handler instead of being normalized into an empty snapshot and then
+  // silently discarded by the stale-revision guard below.
+  if (raw && typeof raw === "object" && ("Ok" in raw || "Err" in raw)) {
+    if ("Err" in raw) {
+      const code = extractErrorCode(raw.Err);
+      if (code) {
+        state.batchError = {
+          code,
+          detail:
+            raw.Err && typeof raw.Err === "object"
+              ? (raw.Err.detail ?? raw.Err.message ?? null)
+              : null,
+        };
+        renderBatchBanner();
+      } else {
+        notifyConnectionIssue();
+      }
+      schedulePoll(250);
+      return;
+    }
+    raw = raw.Ok;
+  }
   if (raw && typeof raw === "object" && raw.unchanged) {
     schedulePoll(250);
     return;

@@ -2810,15 +2810,15 @@ async function runPlan(revision) {
   if (revision !== state.planRevision) {
     return;
   }
-  if (
-    raw &&
-    typeof raw === "object" &&
-    raw.revision !== undefined &&
-    raw.revision !== null &&
-    Number(raw.revision) !== revision
-  ) {
-    return;
-  }
+  // The response revision is the backend planner's own counter (bumped by
+  // inspect, plan, freeze and clear alike), not an echo of the frontend
+  // planRevision, so the two drift apart whenever an invalidate fires no
+  // plan (operation switch, settings change) or an inspect changes records.
+  // Comparing them discarded healthy plan responses — round 24 laptop repro:
+  // the PDF split plan returned canStart=true/ready with backend revision 6
+  // against frontend revision 7 and was silently dropped, leaving the UI in
+  // the checking state forever. Staleness is already guarded by the
+  // planRevision check above, so the response is applied as-is.
   state.planLoading = false;
   state.planTransportFailed = false;
   const normalized = normalizePlan(raw);

@@ -1,8 +1,8 @@
 {
   "tag": "gui-v0.1.0",
-  "commit": "70984a62476c95a52f2a97a32bef4a38f71cae88",
+  "commit": "58eca013428825b6d70b2120821913dfcd35be06",
   "walkthrough": "complete",
   "supervisor": "协调者",
   "approved_by": "Joe",
-  "basis": "Joe 笔记本 DESKTOP-VMMDVUK 真机验收通过（图片转换/PDF 拆分/PDF 合并三流程全过，包 SHA-256 三方一致，r30-laptop-report，2026-12-21）；CI run 50678457967 Build/Package/Smoke 全绿；Joe 2026-12-21 09:32 批准发布、09:40 裁决走 B 路径（仓库发布作业）"
+  "basis": "Joe 笔记本 DESKTOP-VMMDVUK 真机验收通过（图片转换/PDF 拆分/PDF 合并三流程全过，包 SHA-256 三方一致，r30-laptop-report，2026-12-21）；Joe 2026-12-21 09:32 批准发布、09:40 裁决走 B 路径（仓库发布作业）。签核提交 58eca013 相对验收提交 70984a62 仅改 .github/workflows/gui-release.yml 一行（发布闸口步末尾补 exit 0，修 pwsh 把设计内 404 的 gh 退出码误报为步骤失败的缺陷，诊断 run 50716278184 实证），应用代码零改动，验收结论对同一应用代码继续有效。"
 }

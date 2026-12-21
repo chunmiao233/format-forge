@@ -544,6 +544,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           if ($code -eq 0) { throw "Release $tag already exists; refusing to overwrite" }
           if ("$resp" -notmatch 'Not Found') { throw "Release existence check failed: $resp" }
+          exit 0
 
       - name: Create the GUI release (never latest, never overwrite)
         shell: pwsh

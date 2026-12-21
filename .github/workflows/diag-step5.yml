@@ -14,22 +14,14 @@ jobs:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Diag env and gh version
+      - name: Step5 literal with per-line markers
         shell: pwsh
-        run: |
-          Write-Host "GITHUB_REF=$env:GITHUB_REF"
-          Write-Host "GITHUB_SHA=$env:GITHUB_SHA"
-          gh --version
-      - name: Step5 verbatim with markers
-        shell: pwsh
-        env:
-          GITHUB_REF: refs/tags/gui-v0.1.0
-          GITHUB_SHA: 70984a62476c95a52f2a97a32bef4a38f71cae88
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
-          Write-Host "MARKER tag=$tag"
+          $tag = 'gui-v0.1.0'
+          $buildSha = '70984a62476c95a52f2a97a32bef4a38f71cae88'
+          Write-Host "MARKER start"
           $refObj = (gh api "repos/$env:GH_REPO/git/ref/tags/$tag") | ConvertFrom-Json
           Write-Host "MARKER refObj received"
           $sha = $refObj.object.sha
@@ -38,9 +30,10 @@ jobs:
             $sha = $tagObj.object.sha
           }
           Write-Host "MARKER sha=$sha"
-          if ($sha -ne $env:GITHUB_SHA) {
-            throw "Tag $tag resolves to $sha but this build commit is $env:GITHUB_SHA"
+          if ($sha -ne $buildSha) {
+            throw "Tag $tag resolves to $sha but this build commit is $buildSha"
           }
+          Write-Host "MARKER tag check passed"
           $PSNativeCommandUseErrorActionPreference = $false
           $resp = gh api "repos/$env:GH_REPO/releases/tags/$tag" 2>&1
           $code = $LASTEXITCODE
